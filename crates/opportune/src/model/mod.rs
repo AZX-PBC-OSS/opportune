@@ -208,7 +208,10 @@ pub struct Request {
     /// Assignments maximise the total, and a participant the map omits weighs
     /// zero.
     pub weights: BTreeMap<String, i32>,
-    /// The maximum number of offers to return, or `None` for the default.
+    /// The maximum number of offers to return, or `None` for the default. Zero
+    /// is a valid limit: the answer holds no offers, but it still reports the
+    /// whole window's date counts, warnings and exclusions, and its
+    /// [`Response::next_cursor`] resumes at the first bookable start.
     pub limit: Option<usize>,
     /// Whether to report why candidate starts were not offered, or `None` for no
     /// explanation at all.

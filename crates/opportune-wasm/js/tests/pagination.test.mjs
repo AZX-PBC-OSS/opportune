@@ -146,7 +146,7 @@ test("a request carrying a cursor asks for the ranges the search reads", () => {
   );
 });
 
-test("a cursor the engine did not write is refused at `/cursor`", () => {
+test("a cursor that is not canonical is refused at `/cursor`", () => {
   const engine = new Engine();
   for (const token of ["", "not-a-cursor", "djE6OQ", "MDAwMA"]) {
     const error = rejection(() => engine.findAvailability({ ...REQUEST, cursor: token }));

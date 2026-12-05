@@ -69,6 +69,8 @@ recipes![
         recipe_panel_reschedule,
         "snippets/recipe_panel_reschedule.rs"
     ),
+    (recipe_pagination, "snippets/recipe_pagination.rs"),
+    (recipe_scoped_rule_ids, "snippets/recipe_scoped_rule_ids.rs"),
 ];
 
 /// The provider recipe, compiled by `opportune-adapters`' own docs test.
@@ -142,7 +144,7 @@ fn every_recipe_is_worked_in_all_three_languages() {
     // compiled, so without this a deleted or never-written Python or TypeScript half
     // leaves every gate green while the page stops being the cross-surface reference it
     // is supposed to be. A section is a recipe when it works the scenario in Rust — the
-    // fence test above fixes which nine those are — so a later section that carries some
+    // fence test above fixes which ones those are — so a later section that carries some
     // other kind of block is not held to the three-surface rule.
     let recipes: Vec<(&str, Vec<&str>)> = sections(RECIPES)
         .into_iter()
@@ -150,8 +152,8 @@ fn every_recipe_is_worked_in_all_three_languages() {
         .collect();
     assert_eq!(
         recipes.len(),
-        9,
-        "docs/recipes.md works {} recipes, not the nine the page promises",
+        11,
+        "docs/recipes.md works {} recipes, not the eleven the page promises",
         recipes.len()
     );
     for (heading, languages) in recipes {
@@ -165,8 +167,8 @@ fn every_recipe_is_worked_in_all_three_languages() {
     }
 }
 
-/// The count `page` states immediately before `phrase` — `nine` in "nine worked
-/// scenarios" — as a number.
+/// The number word `page` states immediately before `phrase` — the `eleven` in
+/// "eleven worked scenarios" — as a number.
 ///
 /// Panics when the page no longer carries the phrase or puts something other than a
 /// count word in front of it: a page that stops stating its count is one this gate can

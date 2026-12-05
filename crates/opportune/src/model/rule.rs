@@ -38,6 +38,17 @@ use crate::time::{BlackoutSpec, Date, Duration, RuleZone, TimeOfDay, Weekday, Wi
 ///   its `count` both select the booking, so a cap measuring another kind of
 ///   event does not constrain this one.
 ///
+/// # Rule IDs
+///
+/// A reason cites the rule's ID, so an ID has to identify the rule for the
+/// participant it names. Two rules may share one only when each `who` is bounded
+/// to an explicit participant ID set (through `ids`, `all` and `any`, with
+/// `not(ids)` subtracting IDs inside `all`) and the two sets are disjoint. A
+/// `who` that names no participant IDs — a role, a kind, a tag, or every host —
+/// bounds the whole pool, so its ID cannot be shared at all. [`Rule::and_who`] narrows a preset to
+/// an explicit ID set; a rule that cannot be scoped needs its own ID from
+/// [`Rule::with_id`].
+///
 /// ```
 /// use opportune::model::{Rule, RuleKind, StatusEffect, StatusPolicy, StatusPolicyEntry};
 ///
@@ -54,12 +65,14 @@ use crate::time::{BlackoutSpec, Date, Duration, RuleZone, TimeOfDay, Weekday, Wi
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
     /// The rule's ID. Reasons cite it, so it has to identify the exclusion: two
-    /// rules may share one only when their `who` selectors select disjoint
-    /// participants.
+    /// rules may share one only when their `who` selectors are each bounded to
+    /// explicit participant IDs and those sets are disjoint.
     pub id: String,
     /// The kind and its parameters.
     pub kind: RuleKind,
-    /// Which participants the rule constrains. Defaults to every host.
+    /// Which participants the rule constrains. Defaults to every host. The
+    /// explicit participant IDs it names, if any, are what bound the rule's ID
+    /// uniqueness scope.
     pub who: Selector,
     /// Which bookings it applies to, matched against the part's tags. Defaults
     /// to all of them.

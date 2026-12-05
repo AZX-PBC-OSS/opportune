@@ -696,8 +696,9 @@ export interface AvailableWorkingHoursOutcome {
  */
 export interface WindowRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "window";
@@ -1078,8 +1079,9 @@ export interface RangesQuery {
  */
 export interface BlackoutRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "blackout";
@@ -1101,8 +1103,9 @@ export interface BlackoutRule {
  */
 export interface ClearanceRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "clearance";
@@ -1124,8 +1127,9 @@ export interface ClearanceRule {
  */
 export interface LeadTimeRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "lead_time";
@@ -1147,8 +1151,9 @@ export interface LeadTimeRule {
  */
 export interface StatusPolicyRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "status_policy";
@@ -1208,8 +1213,9 @@ export interface StatusPolicyEntry {
  */
 export interface RestRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "rest";
@@ -1247,8 +1253,9 @@ export interface RestParams {
  */
 export interface CapRule {
   /**
-   * The rule's ID. Two rules may share it only when the participants they
-   * select cannot overlap.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "cap";
@@ -1302,6 +1309,10 @@ export interface Request {
   goal: Goal;
   /**
    * The maximum number of offers to return, or absent for the engine's default.
+   *
+   * Zero is a valid limit: the answer holds no offers, but still reports the
+   * whole search window's date counts, warnings and exclusions, and its
+   * `next_cursor` resumes at the first bookable start.
    */
   limit?: number | null;
   /**

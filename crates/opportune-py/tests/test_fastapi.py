@@ -511,10 +511,10 @@ def test_the_openapi_document_describes_the_cursor_the_public_route_serves() -> 
 
 
 def test_a_bad_cursor_is_answered_the_envelope_at_its_field() -> None:
-    """A cursor no page wrote is refused where the client wrote it.
+    """A cursor that is not canonical is refused where the client wrote it.
 
     A truncated answer's ``next_cursor`` is an opaque token a client sends back
-    verbatim; a tampered or synthesized one is the engine's ``invalid_cursor`` at
+    verbatim; a non-canonical one is the engine's ``invalid_cursor`` at
     ``/cursor``, served as the one envelope the routes declare.
     """
     app = create_app()

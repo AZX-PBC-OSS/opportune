@@ -970,7 +970,7 @@ class Request(OpportuneModel):
     limit: Annotated[
         int | None,
         Field(
-            description="The maximum number of offers to return, or absent for the engine's default.",
+            description="The maximum number of offers to return, or absent for the engine's default.\n\nZero is a valid limit: the answer holds no offers, but still reports the\nwhole search window's date counts, warnings and exclusions, and its\n`next_cursor` resumes at the first bookable start.",
             ge=0,
             le=18446744073709551615,
         ),
@@ -1013,7 +1013,7 @@ class BlackoutRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["blackout"]
@@ -1042,7 +1042,7 @@ class ClearanceRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["clearance"]
@@ -1071,7 +1071,7 @@ class LeadTimeRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["lead_time"]
@@ -1100,7 +1100,7 @@ class StatusPolicyRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["status_policy"]
@@ -1129,7 +1129,7 @@ class RestRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["rest"]
@@ -1158,7 +1158,7 @@ class CapRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["cap"]
@@ -1277,7 +1277,7 @@ class WindowRule(OpportuneModel):
     id: Annotated[
         str,
         Field(
-            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
         ),
     ]
     kind: Literal["window"]

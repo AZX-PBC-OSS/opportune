@@ -207,6 +207,79 @@ try {
 
 Unpaired UTF-16 surrogates, circular objects, unknown zones, and invalid rules all throw `OpportuneError`, so handlers never encounter bare `TypeError`s.
 
+### Paging a long list
+
+A truncated answer carries `next_cursor` and sets `truncated`; the next request
+carries the token back as `cursor`. Both spellings — the typed answer and the
+`*Json` document — write the same token, and a whole answer omits `next_cursor`.
+`limit: 0` returns no offers but still reports the whole window's `dates`, and its
+cursor resumes at the first bookable start.
+
+A cursor continues the search rather than narrowing it, so every page reports the
+whole window's `dates`, `warnings` and `excluded`, and the pages concatenate to
+the unpaginated answer. A booking made or cancelled between pages changes which
+offers come back without repeating the last offer or shifting later offsets.
+`publicResponse` keeps `next_cursor` so a visitor can fetch the next page, and
+`requiredRanges` accepts a request carrying a cursor and plans the same window,
+because a cursor is search-only. A token that is not a canonical cursor throws
+`OpportuneError` with code `invalid_request` carrying `invalid_cursor` at
+`/cursor`; `validate` reports the same finding without throwing.
+
+<!-- snippet: wasm-ts-pagination -->
+```ts
+import {
+  Engine, findAvailabilityJson, offerStart, person, publicResponse, singleGoal,
+} from "opportune";
+import type { Request } from "opportune";
+
+const request: Request = {
+  now: "2027-06-14T08:00Z",
+  goal: singleGoal("30m", { all: [person("ana")] }, {
+    zone: "UTC",
+    searchWindow: ["2027-06-14T09:00Z", "2027-06-14T12:00Z"],
+  }),
+  participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+};
+
+using engine = new Engine();
+const whole = engine.findAvailability(request);
+const collected: string[] = [];
+let page = engine.findAvailability({ ...request, limit: 2 });
+for (;;) {
+  collected.push(...page.offers.map(offerStart));
+  if (JSON.stringify(page.dates) !== JSON.stringify(whole.dates)) {
+    throw new Error("a page narrowed the window's date counts");
+  }
+  if (page.next_cursor === undefined) {
+    if (page.truncated) throw new Error("a truncated page named no next cursor");
+    break;
+  }
+  if (!page.truncated) throw new Error("a whole page named a next cursor");
+  page = engine.findAvailability({ ...request, limit: 2, cursor: page.next_cursor });
+}
+if (collected.join() !== whole.offers.map(offerStart).join()) {
+  throw new Error("the pages are not the unpaginated answer");
+}
+
+// A visitor route serves the projection, which keeps the cursor a visitor needs.
+const visitor = publicResponse(engine.findAvailability({ ...request, limit: 2 }));
+const nextPage = visitor.next_cursor;
+if (nextPage == null) throw new Error("the visitor cannot page on");
+
+// The same token resumes the raw JSON route, and the range planner ignores it.
+const document = JSON.parse(
+  findAvailabilityJson({ ...request, limit: 2, cursor: nextPage }),
+) as { offers: unknown[] };
+if (document.offers.length !== 2) throw new Error("the raw route did not resume");
+if (
+  JSON.stringify(engine.requiredRanges({ ...request, cursor: nextPage })) !==
+  JSON.stringify(engine.requiredRanges(request))
+) {
+  throw new Error("a resumed search planned a different fetch range");
+}
+console.log(collected, nextPage);
+```
+
 ### HTTP status, open unions, and known statuses
 
 `httpStatusForError(error)` is the one mapping a server needs: it returns `422`
@@ -363,8 +436,8 @@ All builders are exported from both `opportune` and the pure-TypeScript `opportu
 - **Rule presets:** `businessHours`, `datedHours`, `weeklyHours` (one rule for multi-range weeks and holiday overrides), `buffers` (supports `minGap`), `minNotice`, `horizon` (accepts a duration string, date string, calendar-day count, or typed `LeadTimeMax` such as `{ calendar: "org", working_days: 4 }`), `rest`, `capPerDay`, `capPerWeek`, `capPerMonth` (pooled caps require an explicit `zone`, e.g., `capPerWeek(selector, 8, { per: "pooled", zone: "event" })`), `statusPolicy` (try the most specific policy first), and `availableOnly`.
 - **`statusPolicy(entries, options)`:** Builds a `status_policy` rule from generated `StatusPolicyEntry` objects or wire mappings. Entries are tried first-match across applicable policies in request order, so pass `[hostPolicy, teamPolicy, orgPolicy]` in a tiered product; an unscoped `ignore` entry reaches resource rooms unless `who` is scoped to people.
 - **Scoping & layered overrides:** Every preset except `availableOnly` accepts `who` and `when` selectors. Use `unless(rule, selector)` to exclude a narrower tag from a broader rule (wrapping any existing `when` in `{ all: [existing, { not: selector }] }`) so wider exceptions do not intersect to empty — see [layered policies](api.md#layered-policies-global-event-group-and-event-type-overrides).
-- **People rather than bookings:** `andWho(rule, selector)` is the participant-side twin of `unless` and intersects into `who` instead of replacing it, so `andWho(businessHours("mon-fri", "09:00-17:00"), { kind: "person" })` keeps the default `role: "host"` clause and reaches human hosts alone — not attendees, not resource rooms. `exceptWho(rule, selector)` narrows by `not(selector)`, so `exceptWho(capPerDay({ tag: "interview" }, 2), { ids: ["ceo"] })` exempts the CEO while every other host stays subject. Passing `who: { kind: "person" }` to a builder instead replaces the default outright and also matches attendees.
-- **Public route projections:** `publicResponse(response)` and `publicSlotCheck(check)` strip operator-only fields (`warnings`, `excluded`, `excluded_truncated`, `eligible`, `assignment`, `reserve`, and `SlotCheck.reasons`) before serving answers to unauthenticated visitors.
+- **People rather than bookings:** `andWho(rule, selector)` is the participant-side twin of `unless` and intersects into `who` instead of replacing it, so `andWho(businessHours("mon-fri", "09:00-17:00"), { kind: "person" })` keeps the default `role: "host"` clause and reaches human hosts alone — not attendees, not resource rooms. `exceptWho(rule, selector)` narrows by `not(selector)`, so `exceptWho(capPerDay({ tag: "interview" }, 2), { ids: ["ceo"] })` exempts the CEO while every other host stays subject. Passing `who: { kind: "person" }` to a builder instead replaces the default outright and also matches attendees. An explicit `{ ids: [...] }` bound is also what lets two rules share one ID: `andWho(businessHours("mon", "09:00-11:00"), { ids: ["alice"] })` and its Bob twin may both be called `hours`, each is evaluated only for its own host, and a reason cites the unprefixed `hours` beside the participant. A `who` naming no explicit IDs is pool-wide and cannot share its ID; `validate` reports `rule_id_duplicate` at `/rules/{index}/id`.
+- **Public route projections:** `publicResponse(response)` and `publicSlotCheck(check)` strip operator-only fields (`warnings`, `excluded`, `excluded_truncated`, `eligible`, `assignment`, `reserve`, and `SlotCheck.reasons`) before serving answers to unauthenticated visitors, and keep `next_cursor` so a visitor can fetch the next page. A `next_cursor` that is present but not a string is `invalid_type` rather than served as a cursor.
 - **Stated external availability:** `availableOnly` returns an `[attendee, rule]` tuple with rule ID `available_only:{id}` (bounded to the same 3,660-day ceiling as Rust and Python):
 
 <!-- snippet: wasm-ts-available-only -->
