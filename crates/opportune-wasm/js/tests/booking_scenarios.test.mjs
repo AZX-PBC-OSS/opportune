@@ -706,8 +706,9 @@ test("field-service travel composes exact minutes with clearance and exempts the
 
 test("single-query optional resource tiering distinguishes slots with and without a free room", () => {
   // With `at_least: 0` on the room term, one `findAvailability` call returns every
-  // slot where the required team is free AND reports in `eligible[2]` which rooms
-  // are free at each slot — letting a picker badge "with room" vs "required only".
+  // slot where the requirement's team is free AND reports in `eligible[2]` which
+  // rooms are free at each slot — letting a picker badge "with room" vs
+  // "required only".
   // When confirming a booking that includes a chosen room, `checkSlot` validates
   // against the required-room (`at_least: 1`) shape; passing a room into an
   // `at_least: 0` term is rejected loudly with `proposal_host_count`.

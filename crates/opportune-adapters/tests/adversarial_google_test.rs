@@ -1,4 +1,4 @@
-//! Adversarial probes over the Google conversions: the shapes Google itself emits
+//! Adversarial cases over the Google conversions: the shapes Google itself emits
 //! for a calendar with no events and a calendar with nothing busy in the window.
 //!
 //! Google's JSON serialisation omits an empty repeated field rather than writing

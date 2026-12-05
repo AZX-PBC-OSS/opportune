@@ -5,7 +5,7 @@
 //! Two runners share one execution path. The breadth runner pins scenarios whose
 //! windows span days: each names the starts it must offer and the starts it must
 //! exclude with a specific reason, and the same request is re-checked with
-//! `check_slot` for every offer and every probed exclusion. The exact runner pins
+//! `check_slot` for every offer and every checked exclusion. The exact runner pins
 //! compact scenarios with a short explicit candidate list, so the search's whole
 //! answer is compared with `assert_eq!` on both sides: a start silently swapped
 //! between offered and excluded cannot pass either runner.

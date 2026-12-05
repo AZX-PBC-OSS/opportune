@@ -1,4 +1,4 @@
-//! Exactness probe for the `rest` self-conflict construction.
+//! Exactness of the `rest` self-conflict construction.
 //!
 //! `rest::self_conflict_spans` answers "at which occupied starts does a booking of
 //! this length conflict with *itself* across one `(late(D), early(D + 1))` pair".

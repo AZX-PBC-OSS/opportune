@@ -49,9 +49,9 @@ pub struct MultiScenario {
     /// per reported participant in ascending ID order, then a start-level reason
     /// where one applies.
     pub excluded: Vec<ExcludedPlan>,
-    /// A well-formed assignment for the requirement, used to confirm the excluded
+    /// A well-formed assignment for the requirement, used to check the excluded
     /// starts.
-    pub probe: Vec<Vec<String>>,
+    pub check_assignment: Vec<Vec<String>>,
 }
 
 /// Every multi-participant use case scenario, built for `zone`.
@@ -230,7 +230,7 @@ fn scenario(
     request: Request,
     offered: Vec<(Instant, Vec<Vec<String>>)>,
     excluded: Vec<ExcludedPlan>,
-    probe: Vec<Vec<String>>,
+    check_assignment: Vec<Vec<String>>,
 ) -> MultiScenario {
     MultiScenario {
         id,
@@ -239,7 +239,7 @@ fn scenario(
         request,
         offered,
         excluded,
-        probe,
+        check_assignment,
     }
 }
 

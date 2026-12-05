@@ -837,11 +837,11 @@ fn a_date_maximum_ends_at_the_scanned_boundary_wherever_a_midnight_repeats_or_sk
             }
             // The local dates either side of the change: one of them is the date
             // whose next midnight is repeated or skipped.
-            for probe in [-1, 0, 1] {
+            for day_offset in [-1, 0, 1] {
                 let Some(date) = zone
                     .zoned(Instant::from_utc(day, TimeOfDay::MIDNIGHT).unwrap())
                     .date()
-                    .plus_days(probe)
+                    .plus_days(day_offset)
                     .ok()
                 else {
                     continue;

@@ -558,7 +558,7 @@ fn the_generated_corpus_reaches_every_path_the_property_compares() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         answerable.get() >= 90,
@@ -622,7 +622,7 @@ fn the_generated_corpus_reaches_the_rest_paths() {
     let rest_reasons = Cell::new(0_u32);
     let add = |counter: &Cell<u32>, by: u32| counter.set(counter.get() + by);
 
-    // The same fixed sample as the probe above, so the rest paths are counted
+    // The same fixed sample as the property above, so the rest paths are counted
     // over a stable corpus.
     TestRunner::new_with_rng(
         Config::with_cases(512),
@@ -664,7 +664,7 @@ fn the_generated_corpus_reaches_the_rest_paths() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         generated_rule.get() >= 30,
@@ -762,7 +762,7 @@ fn the_generated_corpus_reaches_the_cap_paths() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         generated_rule.get() >= 60,
@@ -1045,7 +1045,7 @@ fn the_generated_corpus_exercises_exclude_event_keys() {
         }
         Ok(())
     })
-    .expect("the exclude_event_keys corpus probe runs");
+    .expect("the exclude_event_keys corpus property holds");
 
     assert!(
         empty.get() >= 50,

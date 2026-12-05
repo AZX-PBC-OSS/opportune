@@ -1,7 +1,7 @@
-//! Cross-slice probe: one request flow that exercises all three hardened paths
-//! together, answered through the engine's public entry points.
+//! One request flow that exercises all three hardened paths together, answered
+//! through the engine's public entry points.
 //!
-//! Each of the three concerns has its own focused coverage; this probe is about
+//! Each of the three concerns has its own focused coverage; this suite is about
 //! their composition, because they meet in one evaluation:
 //!
 //! * the search window ends at the last supported instant, and the part's default

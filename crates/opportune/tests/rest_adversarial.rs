@@ -1,4 +1,4 @@
-//! Adversarial probes for the `rest` rule kind: the half-open boundaries the
+//! Adversarial cases for the `rest` rule kind: the half-open boundaries the
 //! specification defines, occupancy that only becomes late through travel, and
 //! the degenerate parameter values a caller can still pass.
 //!

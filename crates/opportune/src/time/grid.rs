@@ -208,18 +208,18 @@ impl Grid {
         // Transitions within two days either side of the window decide whether
         // a local day has a constant offset; on a constant-offset day every
         // grid minute is a single addition from midnight.
-        let probe_from = Instant::from_minutes(
+        let scan_from = Instant::from_minutes(
             from.minutes()
                 .saturating_sub(2 * 1_440)
                 .max(Instant::MIN.minutes()),
         )?;
-        let probe_until = Instant::from_minutes(
+        let scan_until = Instant::from_minutes(
             until
                 .minutes()
                 .saturating_add(2 * 1_440)
                 .min(Instant::MAX.minutes()),
         )?;
-        let transitions = zone.transition_instants(probe_from, probe_until)?;
+        let transitions = zone.transition_instants(scan_from, scan_until)?;
 
         let mut starts = Vec::new();
         let mut date = first_date;

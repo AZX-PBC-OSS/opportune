@@ -1,4 +1,4 @@
-//! Differential probe: generated multi-participant cases with a rest rule whose
+//! Differential comparison: generated multi-participant cases with a rest rule whose
 //! parameters, booking length and activity shape the generator never emits.
 //!
 //! The generator's own rest rules are a narrow evening/morning window, so the
@@ -26,12 +26,12 @@ fn database() -> &'static TimeZoneDatabase {
     DATABASE.get_or_init(|| TimeZoneDatabase::bundled().expect("the bundled database is present"))
 }
 
-/// The engine this probe runs on: the default limits, with the explanation
+/// The engine these comparisons run on: the default limits, with the explanation
 /// maximum raised. A one-minute booking over a five-day window produces more
-/// reasons than the default budget, and this probe compares the whole exclusion
-/// list with the oracle; truncation is the response contract's own behaviour,
+/// reasons than the default budget, and this comparison checks the whole exclusion
+/// list against the oracle; truncation is the response contract's own behaviour,
 /// tested elsewhere, not a difference in rest semantics.
-fn probe_engine() -> &'static Engine {
+fn comparison_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         Engine::builder()
@@ -75,7 +75,7 @@ fn with_rest(case: &A2Case, late_after: u16, not_before: u16, duration: u32) -> 
     variant.duration = duration;
     variant.rules.push(A2Rule {
         plan: RulePlan::Rest(RestPlan {
-            id: "rest-probe".to_owned(),
+            id: "rest-differential".to_owned(),
             late_after,
             not_before,
             applies_to_host: true,
@@ -88,8 +88,8 @@ fn with_rest(case: &A2Case, late_after: u16, not_before: u16, duration: u32) -> 
 }
 
 /// How far apart the shuttle's legs start, and how long each one lasts.
-const PROBE_LEG_PITCH: i64 = 8;
-const PROBE_LEG_MINUTES: i64 = 3;
+const LEG_PITCH_MINUTES: i64 = 8;
+const LEG_DURATION_MINUTES: i64 = 3;
 
 /// `case` whose first participant's clock shuttles across the date line: `legs`
 /// short legs alternating between the two sides of it, so successive legs move
@@ -104,7 +104,7 @@ fn shuttled(case: &A2Case, legs: u8) -> A2Case {
             .map(|leg| {
                 let minute =
                     |value: i64| Instant::from_minutes(value).expect("the range is supported");
-                let from = start + i64::from(leg) * PROBE_LEG_PITCH;
+                let from = start + i64::from(leg) * LEG_PITCH_MINUTES;
                 let zone = if leg % 2 == 0 {
                     "Etc/GMT+12"
                 } else {
@@ -113,7 +113,7 @@ fn shuttled(case: &A2Case, legs: u8) -> A2Case {
                 (
                     zone.to_owned(),
                     minute(from),
-                    minute(from + PROBE_LEG_MINUTES),
+                    minute(from + LEG_DURATION_MINUTES),
                 )
             })
             .collect();
@@ -130,7 +130,7 @@ fn mutated(case: &A2Case, late_after: u16, not_before: u16, duration: u32, shape
         status: BlockStatus::Busy,
         all_day,
         tags: Vec::new(),
-        event_key: Some("probe".to_owned()),
+        event_key: Some("generated-event".to_owned()),
         travel_before: travel,
         travel_after: travel,
     };
@@ -212,7 +212,7 @@ fn assert_oracle_agrees(variant: &A2Case) -> Result<(), TestCaseError> {
     let oracle = A2Oracle::new(variant, database());
     let decisions = oracle.decisions();
 
-    let response = probe_engine()
+    let response = comparison_engine()
         .find_availability(&request)
         .expect("a generated case is a valid request");
     let expected_offered: Vec<Instant> = decisions

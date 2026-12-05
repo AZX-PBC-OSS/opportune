@@ -431,7 +431,7 @@ jobs:
       - name: Check the documented Python snippets
         # Pyright strict over every classified `python` fence, then each whole program
         # executed against the extension this job just built. `make test-py` runs the
-        # same lane locally; the red-team case beside it proves a stale snippet fails.
+        # same lane locally; the negative tests beside it prove a stale snippet fails.
         run: make test-docs-snippets-py
 
   test-wasm:

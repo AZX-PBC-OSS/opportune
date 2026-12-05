@@ -1,11 +1,11 @@
-//! Differential probes for the two halves of a cap's fetch closure.
+//! Differential cases for the two halves of a cap's fetch closure.
 //!
 //! **Occurrence-hull half.** A cap buckets an existing event by the date its own
 //! start reads in the zone in force at that instant, not by the zone in force
 //! during the search window. Two instants the participant reads in different
 //! zones can therefore share one bucket: a booking during a leg and an existing
 //! event after the participant is home again, later in the same day, week or
-//! month. These probes build that shape from the outside in — a leg over the
+//! month. These cases build that shape from the outside in — a leg over the
 //! window, a candidate inside it and a counted event outside it whose own-zone
 //! label matches — and check the two things the range answer promises: the
 //! returned occurrence hull contains the counted event, and removing data outside
@@ -22,7 +22,7 @@
 //! The generator cannot be relied on for either shape: it places events at small
 //! offsets around the window and cannot arrange a shared label across two zones or
 //! a record carrying an observed key outside the hull, which is why these are
-//! probes rather than properties over generated cases.
+//! hand-built cases rather than properties over generated cases.
 
 use std::sync::OnceLock;
 
@@ -310,11 +310,11 @@ proptest! {
 
 /// The property above asserts the hull whenever the candidate and the counted
 /// event share a bucket, and the plain exclusion when they do not. This pins that
-/// the shared-bucket shape really occurs across the probe's parameter space, so a
-/// drift that made it vanish cannot leave the hull assertion passing on the
+/// the shared-bucket shape really occurs across the property's parameter space, so
+/// a drift that made it vanish cannot leave the hull assertion passing on the
 /// "different bucket" branch alone.
 #[test]
-fn the_probe_reaches_the_shared_bucket_shape() {
+fn generated_cases_reach_the_shared_bucket_shape() {
     const WEEKDAY: [Weekday; 7] = [
         Weekday::Monday,
         Weekday::Tuesday,

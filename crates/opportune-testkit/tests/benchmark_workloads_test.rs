@@ -1,4 +1,4 @@
-//! Adversarial probes for the benchmark workloads and the two-pass eligibility
+//! Adversarial cases for the benchmark workloads and the two-pass eligibility
 //! split the search uses.
 //!
 //! A search decides who can take a start without building a reason and reports

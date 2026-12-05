@@ -312,7 +312,7 @@ jobs:
           packages-dir: dist
           # Re-dispatching a tag whose files already reached PyPI has to go green instead
           # of failing on filename reuse; the crates.io leg below gates the same way with
-          # its 200 probe. A partial upload resumes: only the missing files are sent.
+          # its 200 check. A partial upload resumes: only the missing files are sent.
           skip-existing: true
 
   publish-npm:
@@ -385,9 +385,9 @@ jobs:
       - name: Publish
         # A re-dispatch of a tag whose version already reached npm has to go green
         # rather than fail on the registry's version conflict; `npm view` answering with
-        # the version is the same probe the crates.io leg uses. A registry failure is
-        # not read as "not published": the publish attempt that follows fails too, so an
-        # outage is red rather than silently skipped.
+        # the version is the same existence check the crates.io leg uses. A registry
+        # failure is not read as "not published": the publish attempt that follows fails
+        # too, so an outage is red rather than silently skipped.
         env:
           PACKAGE: ${{ steps.tarball.outputs.name }}
           VERSION: ${{ steps.tarball.outputs.version }}

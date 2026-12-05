@@ -1,12 +1,12 @@
 /**
- * The documentation snippet gate's TypeScript lane, and the red-team case that
- * proves it bites.
+ * The documentation snippet gate's TypeScript lane, and the negative tests that
+ * prove it bites.
  *
  * `make check-docs-snippets` classifies every `python` and `ts` fence in README.md
  * and docs/, and each runtime's lane checks its own language against the
  * package a reader installs; `crates/opportune-py/bin/doc_snippets.py` is the one
  * driver, and `make test-wasm` runs the TypeScript lane over the committed pages.
- * This file is the red-team half: it runs the same lane over a copy with one
+ * This file holds the negative tests: it runs the same lane over a copy with one
  * snippet made stale — a zone that resolves in no database, which compiles and
  * fails only when the block runs, so the case proves the execution half rather
  * than only `tsc`.

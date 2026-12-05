@@ -190,7 +190,7 @@ impl A2Case {
     /// has too few candidates to list its hosts at all. A test uses it to check a
     /// start the search excluded, where no eligible assignment exists.
     #[must_use]
-    pub fn probe_assignment(&self) -> Option<Vec<Vec<String>>> {
+    pub fn check_assignment(&self) -> Option<Vec<Vec<String>>> {
         let terms: Vec<BruteTerm> = self
             .terms
             .iter()
@@ -1388,22 +1388,22 @@ fn assert_check_slot_agrees(
     oracle: &A2Oracle<'_>,
     excluded: &[&(Instant, Decision)],
 ) -> Result<(), TestCaseError> {
-    let probe = case
-        .probe_assignment()
-        .expect("a statically fillable requirement has a probe assignment");
+    let assignment = case
+        .check_assignment()
+        .expect("a statically fillable requirement has an assignment to check");
     let mut judged: Vec<&str> = case
         .participants
         .iter()
         .filter(|participant| participant.role == Role::Attendee)
         .map(|participant| participant.id.as_str())
         .collect();
-    judged.extend(probe.iter().flatten().map(String::as_str));
+    judged.extend(assignment.iter().flatten().map(String::as_str));
     judged.sort_unstable();
     judged.dedup();
 
     for (start, _) in excluded.iter().take(3) {
         let check = engine
-            .check_slot(request, &proposal(*start, probe.clone()))
+            .check_slot(request, &proposal(*start, assignment.clone()))
             .unwrap();
         prop_assert!(
             !check.valid,

@@ -419,14 +419,14 @@ impl FastBound {
         // so every instant before it is `<= latest`. An instant at or after it
         // can only read `<= latest` if a backward offset transition repeats
         // `latest` within a couple of days after `start_of_next`.
-        let probe_until = Instant::from_minutes(
+        let scan_until = Instant::from_minutes(
             start_of_next
                 .minutes()
                 .saturating_add(48 * 60)
                 .min(Instant::MAX.minutes()),
         )
         .unwrap_or(Instant::MAX);
-        let Ok(transitions) = zone.transition_instants(start_of_next, probe_until) else {
+        let Ok(transitions) = zone.transition_instants(start_of_next, scan_until) else {
             return Self::ByDate(latest);
         };
         if transitions

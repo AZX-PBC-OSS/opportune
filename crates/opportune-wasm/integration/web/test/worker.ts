@@ -69,7 +69,7 @@ scope.onmessage = async (event) => {
       throw new Error("the `using` block never built an engine");
     }
 
-    // Probe the released engine so the page observes that dispose really ran; the
+    // Call the released engine so the page observes that dispose really ran; the
     // package answers `engine_disposed` rather than touching its released handle.
     let disposedCode = "not_disposed";
     try {

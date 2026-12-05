@@ -1,4 +1,4 @@
-//! Adversarial probes for multi-participant evaluation: reserve reporting for
+//! Adversarial cases for multi-participant evaluation: reserve reporting for
 //! attendees, the `available_only` midnight boundary, explanation truncation
 //! with a start-level reason, and exact multi-slot assignment through the real
 //! engine.
@@ -557,7 +557,7 @@ fn listing(ids: &[&str]) -> Selector {
 ///
 /// The matcher cuts every term to `slots` candidates, and the optimal flow's
 /// witness is not the lexicographic answer: the first term's scan meets `ha`
-/// while the witness holds `hb`, so the tie-break has to take a probe's witness
+/// while the witness holds `hb`, so the tie-break has to take a trial's witness
 /// mid-loop before it settles. Every host is tied on weight, so only the
 /// term-ordered ID comparison decides.
 #[test]

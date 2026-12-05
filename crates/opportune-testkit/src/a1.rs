@@ -1287,7 +1287,7 @@ fn combined_clearance(case: &A1Case) -> ClearancePlan {
 /// Compares the engine's answer for `case` with the oracle's: every candidate
 /// start the oracle admits must be offered, every start it excludes must be
 /// excluded for the same reason, and `check_slot` must confirm every offer and
-/// reject every probed exclusion the same way.
+/// reject every checked exclusion the same way.
 ///
 /// The comparison returns its first disagreement as a [`TestCaseError`], so a
 /// property test shrinks it and a stress run reports it. It is the one
