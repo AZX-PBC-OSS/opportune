@@ -88,6 +88,10 @@ fn assert_same_answer(left: &Response, right: &Response, context: &str) {
     assert_eq!(left.excluded, right.excluded, "{context}: exclusions");
     assert_eq!(left.truncated, right.truncated, "{context}: truncated");
     assert_eq!(
+        left.next_cursor, right.next_cursor,
+        "{context}: next_cursor"
+    );
+    assert_eq!(
         left.excluded_truncated, right.excluded_truncated,
         "{context}: excluded_truncated"
     );
@@ -293,6 +297,24 @@ fn a_directory_loaded_engine_answers_from_the_database_it_was_given() {
         "the offer this engine made confirms: {:?}",
         check.reasons
     );
+}
+
+#[test]
+fn directory_and_bundled_engines_agree_on_a_real_next_cursor() {
+    let mut request = a1_scenarios(database(), "UTC")
+        .into_iter()
+        .next()
+        .expect("the U1 scenario is present")
+        .request;
+    request.limit = Some(1);
+
+    let from_dir = from_directory().find_availability(&request).unwrap();
+    let from_bundled = bundled().find_availability(&request).unwrap();
+    assert!(
+        from_bundled.next_cursor.is_some(),
+        "the comparison must exercise a real cursor"
+    );
+    assert_same_answer(&from_dir, &from_bundled, "truncated UTC request");
 }
 
 #[test]

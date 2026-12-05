@@ -447,6 +447,107 @@ def test_a_public_route_projects_a_stored_answer_document_without_operator_field
     assert not leaked, f"a public answer carries the operator's own fields: {sorted(leaked)}"
 
 
+def test_a_public_route_hands_back_the_cursor_that_fetches_the_next_page() -> None:
+    """Pagination is a loop a visitor's client runs against the served routes.
+
+    A truncated public answer carries ``next_cursor`` — a field the visitor acts
+    on, so the projection keeps it — and sending it back in the next body resumes
+    the search: the two pages together hold every start exactly once, and the last
+    one says the list is whole. The typed operator route paginates the same way,
+    so a cursor is not something only the projection happens to serve.
+    """
+    app = create_app()
+    limited = {**PUBLIC_EXPLAINED, "limit": 1}
+    with TestClient(app) as client:
+        whole = client.post("/availability/public", json=PUBLIC_EXPLAINED).json()
+        pages: list[dict[str, Any]] = []
+        document: dict[str, Any] | None = None
+        while document is None or document.get("next_cursor"):
+            cursor = document["next_cursor"] if document else None
+            page: dict[str, Any] = client.post(
+                "/availability/public", json={**limited, "cursor": cursor}
+            ).json()
+            pages.append(page)
+            assert len(pages) < 10, "the cursor walk did not end"
+            document = page
+        typed = client.post(
+            "/availability",
+            json={**limited, "cursor": pages[0]["next_cursor"]},
+        )
+
+    assert len(pages) > 1, "the fixture offers more than one page"
+    first_page, last_page = pages[0], pages[-1]
+    assert first_page["truncated"] is True
+    assert first_page["next_cursor"], "the visitor is told there is a next page"
+    assert set(first_page) == {"dates", "meta", "next_cursor", "offers", "truncated"}, (
+        "the cursor is served beside the fields a visitor reads"
+    )
+
+    assert last_page["truncated"] is False
+    assert "next_cursor" not in last_page, "a whole list names no next page"
+    starts = [offer["events"][0]["start"] for page in pages for offer in page["offers"]]
+    assert starts == sorted(set(starts)), "no start repeats across the pages"
+    assert starts == [offer["events"][0]["start"] for offer in whole["offers"]], (
+        "the pages concatenate to the unpaginated answer"
+    )
+
+    assert typed.status_code == 200, typed.text
+    assert [offer["events"][0]["start"] for offer in typed.json()["offers"]] == [
+        offer["events"][0]["start"] for offer in pages[1]["offers"]
+    ], "the operator route resumes the cursor on the same page the visitor's did"
+
+
+def test_the_openapi_document_describes_the_cursor_the_public_route_serves() -> None:
+    """A client generated from the served schema learns the field exists.
+
+    ``next_cursor`` is optional, so its schema states the `null` the bundle gives
+    it as its default, beside the prose that says what it is for.
+    """
+    schema = create_app().openapi()["components"]["schemas"]["PublicResponse"]
+    cursor = schema["properties"]["next_cursor"]
+
+    assert cursor.get("description", "").strip(), "the field's prose reaches the document"
+    assert _admits_null(cursor), "the served schema admits the `null` a whole list defaults to"
+
+
+def test_a_bad_cursor_is_answered_the_envelope_at_its_field() -> None:
+    """A cursor that is not canonical is refused where the client wrote it.
+
+    A truncated answer's ``next_cursor`` is an opaque token a client sends back
+    verbatim; a non-canonical one is the engine's ``invalid_cursor`` at
+    ``/cursor``, served as the one envelope the routes declare.
+    """
+    app = create_app()
+    with TestClient(app) as client:
+        answer = client.post("/availability", json={**REQUEST, "cursor": "!!not-base64url!!"})
+
+    assert answer.status_code == 422, answer.text
+    body = answer.json()
+    assert body["code"] == "invalid_request", body
+    assert [(finding["code"], finding["path"]) for finding in _findings(answer)] == [
+        ("invalid_cursor", "/cursor")
+    ]
+
+
+def test_a_stored_answer_whose_cursor_is_not_text_is_answered_the_server_failure() -> None:
+    """A cache that held a non-string ``next_cursor`` serves the envelope, not a traceback.
+
+    The stored document is the app's own data, so a cursor this package cannot
+    read is the package's ``invalid_argument`` rejection — the same failure the
+    other unreadable stored documents are served as.
+    """
+    app = create_app()
+    with TestClient(app) as client:
+        assert client.post("/availability/cached", json=PUBLIC_EXPLAINED).status_code == 200
+        stored = json.loads(app.state.cached_answer)
+        stored["next_cursor"] = 7
+        app.state.cached_answer = json.dumps(stored)
+        answer = client.post("/availability/cached", json=PUBLIC_EXPLAINED)
+
+    assert answer.status_code == 500, answer.text
+    assert answer.json() == {"code": "internal_error", "message": "the request could not be served"}
+
+
 def test_a_public_route_answers_the_envelope_for_a_stored_document_it_cannot_read() -> None:
     """A stored document an older deployment wrote under another shape is the app's data.
 

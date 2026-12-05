@@ -121,7 +121,13 @@ impl Engine {
             validated.pre_resolved,
         )?;
         crate::validate::append_window_warnings(&settings, &mut validated.diagnostics.warnings);
-        crate::output::response(self, request, &settings, validated.diagnostics.warnings)
+        crate::output::response(
+            self,
+            request,
+            &settings,
+            validated.cursor,
+            validated.diagnostics.warnings,
+        )
     }
 
     /// Checks one proposed booking against the same rules, calendars and caps

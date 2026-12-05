@@ -1236,6 +1236,66 @@ test("exceptWho exempts the named host and leaves every other participant alone"
   );
 });
 
+test("two hosts keep their own rule IDs when `andWho` bounds them to disjoint people", () => {
+  // The same local ID on two participants is what a caller writing per-host policies
+  // wants, and `andWho` is what scopes it: alice's `weekly_hours` and bob's are two
+  // rules with one ID, and the engine judges each host only by her own.
+  const host = (id) => ({ id, zone: "UTC", calendar: [] });
+  const request = (rules, who) => ({
+    now: "2027-06-14T00:00Z",
+    goal: singleGoal("1h", { all: [{ person: who }] }, {
+      zone: "UTC",
+      searchWindow: ["2027-06-14T09:00Z", "2027-06-14T15:00Z"],
+      grid: { step: "60m" },
+    }),
+    participants: [host("alice"), host("bob")],
+    rules,
+    explain: { limit: 100 },
+  });
+  const scoped = [
+    andWho(weeklyHours({ mon: "09:00-11:00" }, { zone: "UTC" }), { ids: ["alice"] }),
+    andWho(weeklyHours({ mon: "13:00-15:00" }, { zone: "UTC" }), { ids: ["bob"] }),
+  ];
+
+  // Both rules carry `weekly_hours`; the engine accepts them because no participant
+  // can be judged by both, and each host is booked only inside her own hours.
+  assert.deepEqual(scoped.map((rule) => rule.id), ["weekly_hours", "weekly_hours"]);
+  assert.deepEqual(new Engine().validate(request(scoped, "alice")).errors, []);
+
+  const alice = findAvailability(request(scoped, "alice"));
+  assert.deepEqual(starts(alice), ["2027-06-14T09:00Z", "2027-06-14T10:00Z"]);
+  assert.ok(
+    hasReason(alice, "2027-06-14T13:00Z", ["alice", "outside_window", "weekly_hours"]),
+    JSON.stringify(reasonsAt(alice, "2027-06-14T13:00Z")),
+  );
+
+  // Bob's identical ID is his own rule, not alice's: the rejection cites the
+  // unprefixed ID beside the participant it judged, and bob is the one judged here.
+  const bob = findAvailability(request(scoped, "bob"));
+  assert.deepEqual(starts(bob), ["2027-06-14T13:00Z", "2027-06-14T14:00Z"]);
+  assert.ok(
+    hasReason(bob, "2027-06-14T09:00Z", ["bob", "outside_window", "weekly_hours"]),
+    JSON.stringify(reasonsAt(bob, "2027-06-14T09:00Z")),
+  );
+
+  // A participant two rules of the same ID both reach is a duplicate, and so is a rule
+  // that fits no explicit set: the engine still refuses the document rather than
+  // silently applying one of them.
+  const overlap = [
+    andWho(weeklyHours({ mon: "09:00-11:00" }, { zone: "UTC" }), { ids: ["alice", "bob"] }),
+    andWho(weeklyHours({ mon: "13:00-15:00" }, { zone: "UTC" }), { ids: ["bob"] }),
+  ];
+  assert.deepEqual(
+    new Engine().validate(request(overlap, "alice")).errors.map((finding) => [finding.code, finding.path]),
+    [["rule_id_duplicate", "/rules/1/id"]],
+  );
+  const poolWide = [weeklyHours({ mon: "09:00-11:00" }, { zone: "UTC" }), scoped[0]];
+  assert.deepEqual(
+    new Engine().validate(request(poolWide, "alice")).errors.map((finding) => [finding.code, finding.path]),
+    [["rule_id_duplicate", "/rules/1/id"]],
+  );
+});
+
 test("the excepted tag is exempt from the global and group windows", () => {
   const rules = [
     unless(businessHours("mon-fri", "09:00-17:00", { zone: "UTC" }), { tag: "vip" }),

@@ -4,9 +4,9 @@
 //! Each preset generates its rule ID from the rule it builds, so a rule always has
 //! an ID to cite — and the two presets that add an argument to a shape rather than
 //! a shape of their own keep the shape's ID: `business_hours_ranges` writes
-//! `business_hours`, `buffers_with_gap` writes `buffers`. Rule IDs are unique in a
-//! request, so a caller with two presets that build the same kind renames one with
-//! [`Rule::with_id`].
+//! `business_hours`, `buffers_with_gap` writes `buffers`. A caller with two presets
+//! that build the same kind either scopes each to disjoint participants with
+//! [`Rule::and_who`] — both keep the ID — or renames one with [`Rule::with_id`].
 //!
 //! The one-person, one-meeting case is about this much code:
 //!

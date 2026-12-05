@@ -89,6 +89,12 @@
       "mode": "run"
     },
     {
+      "id": "wasm-ts-pagination",
+      "page": "docs/wasm.md",
+      "language": "ts",
+      "mode": "run"
+    },
+    {
       "id": "wasm-ts-limits",
       "page": "docs/wasm.md",
       "language": "ts",
@@ -208,6 +214,30 @@
     },
     {
       "id": "panel-reschedule-ts",
+      "page": "docs/recipes.md",
+      "language": "ts",
+      "mode": "run"
+    },
+    {
+      "id": "pagination-python",
+      "page": "docs/recipes.md",
+      "language": "python",
+      "mode": "run"
+    },
+    {
+      "id": "pagination-ts",
+      "page": "docs/recipes.md",
+      "language": "ts",
+      "mode": "run"
+    },
+    {
+      "id": "scoped-rule-ids-python",
+      "page": "docs/recipes.md",
+      "language": "python",
+      "mode": "run"
+    },
+    {
+      "id": "scoped-rule-ids-ts",
       "page": "docs/recipes.md",
       "language": "ts",
       "mode": "run"

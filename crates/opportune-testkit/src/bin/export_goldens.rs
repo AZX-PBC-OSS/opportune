@@ -2,9 +2,13 @@
 //!
 //! Run it from the workspace root with
 //! `cargo run -p opportune-testkit --bin export_goldens`. Every file is written
-//! from the bundled time zone database and the scenario suite alone, so a re-run
-//! on an unchanged tree produces no diff, and a time zone database bump changes
-//! every response until the corpus is regenerated deliberately.
+//! from the bundled time zone database, the scenario suite and the crate version
+//! each response stamps in `meta.engine`. Once the corpus matches those inputs, a
+//! re-run produces no diff; a time zone database or version bump changes every
+//! file until the corpus is regenerated deliberately. `json_goldens_test`
+//! compares the committed stamp against the current version rather than freezing
+//! it, so a corpus that lags a release bump stays green and is regenerated on its own
+//! schedule.
 //!
 //! A file the corpus no longer names is reported rather than deleted: the
 //! exporter owns what it writes, not whatever else sits in the directory. Every

@@ -21,8 +21,9 @@ unchanged.
         return public_response(engine.find_availability(request))
 
 Every field the projection keeps is one a visitor acts on — the offers, the dates
-they fall on, whether the list was cut short, and the booking's validity — so a
-visitor reads the same document shape an operator does, minus what is not theirs.
+they fall on, whether the list was cut short, the cursor that fetches the next
+page, and the booking's validity — so a visitor reads the same document shape an
+operator does, minus what is not theirs.
 """
 
 from collections.abc import Mapping
@@ -93,6 +94,13 @@ class PublicResponse(OpportuneModel):
             "the search rather than read the list as every time available."
         ),
     ]
+    next_cursor: Annotated[
+        str | None,
+        Field(
+            description="The opaque cursor a visitor's next page sends back to resume this search, "
+            "or absent when the list is whole."
+        ),
+    ] = None
 
 
 class PublicSlotCheck(OpportuneModel):
@@ -155,10 +163,22 @@ def public_response(response: Response | Mapping[str, object]) -> PublicResponse
     :raises OpportuneError: with code ``invalid_argument`` when ``response`` is not
         a ``Response`` or a valid response mapping.
     """
+    next_cursor = (
+        response.get("next_cursor")
+        if isinstance(response, Mapping)
+        else getattr(response, "next_cursor", None)
+    )
+    if next_cursor is not None and not isinstance(next_cursor, str):
+        raise rejection(
+            "invalid_argument",
+            "`response` is not a Response the engine returns "
+            f"(`next_cursor`: expected text, got {type(next_cursor).__name__})",
+        )
     validated = _as_document(response, Response, "response")
     return PublicResponse(
         dates=validated.dates,
         meta=validated.meta,
+        next_cursor=validated.next_cursor,
         offers=[
             PublicOffer(
                 events=[

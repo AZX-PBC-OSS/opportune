@@ -696,7 +696,9 @@ export interface AvailableWorkingHoursOutcome {
  */
 export interface WindowRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "window";
@@ -1077,7 +1079,9 @@ export interface RangesQuery {
  */
 export interface BlackoutRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "blackout";
@@ -1099,7 +1103,9 @@ export interface BlackoutRule {
  */
 export interface ClearanceRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "clearance";
@@ -1121,7 +1127,9 @@ export interface ClearanceRule {
  */
 export interface LeadTimeRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "lead_time";
@@ -1143,7 +1151,9 @@ export interface LeadTimeRule {
  */
 export interface StatusPolicyRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "status_policy";
@@ -1203,7 +1213,9 @@ export interface StatusPolicyEntry {
  */
 export interface RestRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "rest";
@@ -1241,7 +1253,9 @@ export interface RestParams {
  */
 export interface CapRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. A rule whose `who` names explicit participant IDs may
+   * share it with a rule whose explicit IDs are disjoint; a rule with no such
+   * bound claims the ID for every participant, so no other rule may use it.
    */
   id: string;
   kind: "cap";
@@ -1272,6 +1286,14 @@ export interface Request {
     [k: string]: CalendarSpec;
   } | null;
   /**
+   * The opaque cursor a previous answer's `next_cursor` returned, or absent to
+   * start at the beginning of the search.
+   *
+   * A cursor continues the same search rather than narrowing it: the answer
+   * keeps reporting the whole search window's dates, warnings and exclusions.
+   */
+  cursor?: string | null;
+  /**
    * The caller's event keys for the events it is moving, which the engine
    * ignores wherever an existing event would otherwise block time, trigger
    * `rest` activity or count toward a cap.
@@ -1287,6 +1309,10 @@ export interface Request {
   goal: Goal;
   /**
    * The maximum number of offers to return, or absent for the engine's default.
+   *
+   * Zero is a valid limit: the answer holds no offers, but still reports the
+   * whole search window's date counts, warnings and exclusions, and its
+   * `next_cursor` resumes at the first bookable start.
    */
   limit?: number | null;
   /**
@@ -1400,6 +1426,11 @@ export interface Response {
    * The versions the answer was produced from.
    */
   meta: Meta;
+  /**
+   * The cursor that resumes the search after this page, or absent when the list
+   * is whole.
+   */
+  next_cursor?: string | null;
   /**
    * The bookable times, in start order.
    */

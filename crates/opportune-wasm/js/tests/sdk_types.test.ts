@@ -207,7 +207,7 @@ type RequestOnlyField = Exclude<keyof Request, keyof RangesQuery>;
  *
  * This is a copy of a list the projection keeps private, so it cannot catch that list
  * changing; the runtime cases in `errors_and_wasm32.test.mjs` do, from both sides —
- * one of the six surviving into the document and one of the query's own fields being
+ * one of the seven surviving into the document and one of the query's own fields being
  * dropped. What this catches is the generated schema moving underneath it: a `Request`
  * field added to the schema and not to the projection reaches the wire as
  * `unknown_field`, on a document the signature accepts, and a hand-written request in
@@ -220,6 +220,7 @@ const DROPPED = [
   "weights",
   "limit",
   "explain",
+  "cursor",
 ] as const satisfies readonly RequestOnlyField[];
 
 /** The blocks a conversion answered with, asserting it did convert. */
@@ -258,7 +259,7 @@ test("the five adapters read the SDK's own document shapes", () => {
 });
 
 test("a ranges query takes the request the caller already holds", () => {
-  // `Request` carries six fields a query has no place for. The signature accepts both
+  // `Request` carries seven fields a query has no place for. The signature accepts both
   // documents, so passing the request is one argument rather than a second document
   // rebuilt by hand — and the annotation below is what makes this the compile check
   // for it.
@@ -276,6 +277,7 @@ test("a ranges query takes the request the caller already holds", () => {
     weights: { rich: 1 },
     limit: 5,
     explain: { limit: 3 },
+    cursor: "resume-token",
   };
 
   const ranges = requiredRanges(request);
@@ -286,15 +288,15 @@ test("a ranges query takes the request the caller already holds", () => {
     "no calendar is stored, so the field is omitted rather than written as `null`",
   );
 
-  // The projection names the six fields it drops, and `DROPPED` above is what makes a
-  // seventh one fail this compile instead of the caller's first call: `uncovered` is
+  // The projection names the seven fields it drops, and `DROPPED` above is what makes an
+  // eighth one fail this compile instead of the caller's first call: `uncovered` is
   // `{}` only while every request-only field the generated types declare is a name the
   // engine's projection removes.
   const uncovered: Record<Exclude<RequestOnlyField, (typeof DROPPED)[number]>, never> = {};
   assert.deepEqual(
     Object.keys(uncovered),
     [],
-    "a `Request` field outside the six `requiredRanges` drops: a whole request now rejects it as `unknown_field`",
+    "a `Request` field outside the seven `requiredRanges` drops: a whole request now rejects it as `unknown_field`",
   );
 });
 

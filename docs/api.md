@@ -127,6 +127,7 @@ replacing them.
 | `offers[].flags` | `Vec<OfferFlag>` | What the caller should know that does not make the offer invalid. `calendar_unknown` means an assigned host has no calendar, so their availability was assumed rather than checked. |
 | `dates` | `Vec<DateCount>` | `{date, offers}` for every civil date the search window touches in the display zone, counted **before** `limit` truncates the offer list, so a date picker never reads a cut-off day as empty. A date the rules close has `offers: 0`. |
 | `truncated` | `bool` | Whether `limit` cut `offers` short. |
+| `next_cursor` | `Option<String>` | The opaque cursor that resumes the search after a truncated page, or absent when the list is whole. Pass it back as `Request::cursor` for the next page; the pages concatenate to the unpaginated answer, and each keeps this table's full-window `dates`, `warnings` and `excluded` counts. |
 | `excluded` | `Vec<Excluded>` | `{start, part, reasons}` for the starts that were not offered, in start order. Empty unless `Request::explain` is set. |
 | `excluded_truncated` | `bool` | Whether `explain.limit` cut the exclusion list short. Always `false` without an explanation. |
 | `warnings` | `Vec<Diagnostic>` | Request warnings that did not stop the search, such as a window no candidate's booking and travel fits inside. |
@@ -135,6 +136,35 @@ replacing them.
 `check_slot` answers a different shape, documented under
 [`check_slot` and proposals](#check_slot-and-proposals). A rendered booking page
 is worked through in [the personal booking link recipe](recipes.md#a-personal-30-minute-booking-link).
+
+#### Paging through the offers
+
+`next_cursor` is present exactly when `truncated` is `true`. Pass it back as
+`Request::cursor` to read the next page of the same search:
+
+```rust
+let mut page_request = request.clone();
+page_request.limit = Some(50);
+page_request.cursor = response.next_cursor.clone();
+let next_page = engine.find_availability(&page_request)?;
+```
+
+A cursor continues the search instead of narrowing it. Every page reports the
+whole window's `dates`, `warnings`, `excluded` and `excluded_truncated`, so a
+date picker or an exclusion report never changes size as the caller pages; only
+`offers`, `truncated` and `next_cursor` depend on where the page starts, and the
+pages concatenate to the unpaginated answer. A booking made or cancelled between pages
+changes which offers come back without repeating the last offer or shifting the
+offsets that follow: a page that emitted an offer resumes strictly after it. A
+`limit` of `0` is the preview case: the answer holds no offers, still reports the
+whole window's dates, and its cursor resumes at the first bookable start.
+
+Treat the token as opaque. It is unladen — no participant, rule, event or
+operator data — so it is safe to serve on a public page, and it is bounded and
+decoded fail-closed. A cursor that is not a canonical token is rejected by both
+`find_availability` and `validate` with `invalid_cursor` at `/cursor`, whatever
+its spelling; `check_slot` ignores `cursor`, because a confirmation names the
+start it proposes.
 
 ### Product-model constraints in v1
 
@@ -313,6 +343,31 @@ A rule's `who` selects the participants it constrains (every host by default) an
 its `when` selects the bookings it applies to by the part's tags (all of them by
 default).
 
+#### Rule IDs and participant scope
+
+A reason cites its rule's ID, so an ID has to identify the rule for the
+participant it names. Two rules may share one only when each `who` is bounded to
+an explicit participant ID set and those sets are disjoint:
+
+- `Selector::ids(["alice"])`, or `Rule::and_who(Selector::ids(["bob"]))` on a
+  preset whose default `who` is every host, bounds the rule to those IDs. An
+  `all` intersects its branches' bounds, a `not(ids([...]))` inside an `all`
+  removes those IDs, and an `any` is bounded only when every branch is — so
+  `all([ids(["a", "b"]), not(ids(["b"]))])` is bounded to `a`, while
+  `any([ids(["a"]), Role::Host])` names an unbounded pool.
+- A `who` that names no explicit IDs — a role, a kind, a tag, or every host — is
+  pool-wide. Its ID cannot be shared with any other rule, scoped or not.
+
+`validate` (and therefore `find_availability`) reports `rule_id_duplicate` at
+`/rules/{position}/id` for an overlap. A scoped collision names the shared rule
+ID and a participant both explicit bounds include, so `rule_id_duplicate` on
+`/rules/2/id` says why the ID is already taken rather than only that it is.
+When the scopes are disjoint, each rule is evaluated only against its own
+participants, and a reason cites the unprefixed `rule.id` beside
+`Reason.participant`, so `hours` can name Alice's window on one offer and Bob's on
+another. [The two-hosts recipe](recipes.md#two-hosts-with-the-same-rule-ids) works
+the case end to end, and [the presets section](#presets) shows the builders.
+
 #### Layered policies (global, event-group, and event-type overrides)
 
 Because rules of the same kind combine rather than overwrite, **tightening** at a
@@ -455,7 +510,7 @@ pub fn available_only(id, spans: &[Span]) -> Result<(Participant, Rule), WindowE
 
 Presets construct the standard `Rule` types directly, with no parallel semantics:
 
-- **Unique IDs & scoping:** Rule IDs must be unique in a request. Use `Rule::with_id` to rename a second preset of the same kind, and `Rule::with_who` / `Rule::with_when` to scope applicability.
+- **Unique IDs & scoping:** A rule ID may repeat only when the rules select disjoint participants. Scope each rule with `Rule::and_who` (`who: { ids: [...] }`) and both keep the ID; otherwise rename one with `Rule::with_id`. Use `Rule::with_who` / `Rule::with_when` to scope applicability.
 - **Loosening broader tiers (`Rule::unless`):** `Rule::unless` excludes a selector from a rule's `when` clause so a narrower tier can widen a global or group rule instead of intersecting with it. On a `cap`, `unless` exempts matching bookings from the cap's *judgment* only — the booked event still consumes the cap's `count` bucket if its tags match `count`. Narrow both `when` and `count` when an excepted event should also stop consuming the bucket.
 - **Human-only hosts (`Rule::and_who` / `Rule::except_who`):** The participant-side twins of `unless` narrow `who` instead of replacing it. `and_who` intersects a selector into the rule's existing `who`, so `presets::business_hours(...).unwrap().and_who(Selector::kind(ParticipantKind::Person))` keeps the default `{"role": "host"}` clause beside the new one and reaches human hosts alone — neither resource rooms nor attendees. `except_who` is `and_who(Selector::not(...))`, so `.except_who(Selector::ids(["ceo"]))` exempts the CEO while every other host stays subject. Prefer these over `with_who(Selector::kind(...))`, which replaces `who` outright and therefore also judges attendees.
 - **Scoping `presets::status_policy`:** Unscoped, a `status_policy` applies to every host including `Resource` conference rooms, so an `ignore` entry on tentative holds would drop room holds. Pass `.with_who(Selector::kind(ParticipantKind::Person))` for people-only policies.
@@ -622,7 +677,7 @@ impl Diagnostic {
 
 - **Domain construction errors:** `span_empty`, `span_reversed`, `zone_period_empty`, `occurrence_without_participants`, `event_key_empty`, `status_policy_entry_empty`, `part_count`, plus civil-time, interval, window, blackout, tag, and time-zone error codes (`tzdb_not_configured`, `zone_unknown`, etc.).
 - **Malformed proposal errors (`Error::MalformedProposal`):** `proposal_part_unknown`, `proposal_part_duplicated`, `proposal_part_missing`, `proposal_term_count`, `proposal_host_count`, `proposal_host_unknown`, `proposal_host_attendee`, `proposal_host_mismatch`, `proposal_host_duplicated`, and `proposal_out_of_range`.
-- **Request validation (`invalid_request`):** carries every `Diagnostic` produced by `validate`. Empty IDs appear as findings inside `invalid_request` (`participant_id_empty` at `/participants/{i}/id`, `rule_id_empty` at `/rules/{i}/id`, `part_id_empty` at `/goal/parts/{i}/id`). A `selector_not_for_items` finding at the offending `when`/`count` path rejects an `ids`, `role` or `kind` clause used where only booking tags can match. Configured size and duration limits are checked first and short-circuit structural and requirement passes when exceeded.
+- **Request validation (`invalid_request`):** carries every `Diagnostic` produced by `validate`. Empty IDs appear as findings inside `invalid_request` (`participant_id_empty` at `/participants/{i}/id`, `rule_id_empty` at `/rules/{i}/id`, `part_id_empty` at `/goal/parts/{i}/id`). A `selector_not_for_items` finding at the offending `when`/`count` path rejects an `ids`, `role` or `kind` clause used where only booking tags can match. `rule_id_duplicate` at `/rules/{i}/id` reports an ID claimed twice inside one participant scope (see [rule IDs and participant scope](#rule-ids-and-participant-scope)). `invalid_cursor` at `/cursor` rejects a token that is not canonical; `check_slot` ignores `cursor`, because a confirmation names its own start. Configured size and duration limits are checked first and short-circuit structural and requirement passes when exceeded.
 
 A request that exceeds a configured cap reports the cap it exceeded: `participants_limit`,
 `blocks_limit`, `zone_periods_limit`, `rules_limit`, `occurrences_limit`,
@@ -724,6 +779,14 @@ an additive field from a newer engine does not fail the read.
 | dates | `"2027-03-08"`, `"2027-03-08..2027-03-10"` |
 | weekdays | `"mon-fri"`, `"mon,wed"` |
 | selectors | `true`, `{"role": "host"}`, `{"kind": "person"}`, `{"tag": "interview"}`, `{"ids": ["ana"]}`, `{"not": …}`, `{"any": …}`, `{"all": …}` |
+| cursors | An opaque token on `Request.cursor`, and an answer's `Response.next_cursor`; absent or `null` means none, and only a canonical token is accepted |
+
+On the wire, `WireRequest.cursor` and `WireResponse.next_cursor` are optional
+strings written only when present, and a request may spell an absent cursor as
+`null`. A token that is not canonical is not a wire parse failure: it is the
+engine's `invalid_cursor` at `/cursor`, reported by `find_availability` and
+`validate` alike. An older client reading a newer answer ignores `next_cursor`,
+because answer types accept additive fields.
 
 `now` rounds up to the next minute and a block's endpoints round outward; every
 other instant must already be minute-aligned. Every **input** object rejects
@@ -1000,9 +1063,20 @@ default engine, and each has module-level `*_json` and `*_async` forms; the
 
 `required_ranges` accepts a `RangesQuery`, a whole `Request`, or the mapping
 either is read from, in Python as it does in TypeScript. A request is projected
-onto the query's four fields, so the six request-only fields (`occurrences`,
-`exclude_event_keys`, `calendars`, `weights`, `limit`, `explain`) are dropped
-after validation rather than read by the fetch planner.
+onto the query's four fields, so the seven request-only fields (`occurrences`,
+`exclude_event_keys`, `calendars`, `weights`, `limit`, `explain`, `cursor`) are
+dropped after validation rather than read by the fetch planner.
+
+Paging uses the same request and answer models. Set `Request(cursor=...)` — or
+`request.model_copy(update={"cursor": page.next_cursor})` — and read
+`Response.next_cursor`, which is `None` on the last page and present exactly when
+`truncated` is `True`. Every page keeps the whole window's `dates` and
+`warnings`, and `public_response` keeps `next_cursor` for a visitor while dropping
+the operator-only fields. A token that is not canonical raises `OpportuneError`
+with code `invalid_request` carrying `invalid_cursor` at `/cursor`, and
+`validate` reports the same finding without raising; `required_ranges` accepts a
+resumed request and plans the whole window, because a cursor is search-only. See
+[paging through the offers](recipes.md#paging-through-a-long-shortlist).
 
 `Limits()` is valid with every field omitted: an omitted or `null` field means
 the engine default, so `Engine(limits=Limits(max_participants=50))` overrides one
@@ -1074,7 +1148,7 @@ both helpers raise `pydantic.ValidationError` for a value the model rejects.
 - **Human-only hosts (`opportune.presets.and_who` / `except_who`):** The participant-side twins of `unless`, also exported as `opportune.and_who` / `opportune.except_who`. They narrow `who` by intersection rather than replacing it, so `presets.and_who(presets.business_hours(), {"kind": "person"})` keeps the default `{"role": "host"}` clause beside the kind clause and reaches human hosts alone — not attendees, not resource rooms. `presets.except_who(presets.cap_per_day({"tag": "interview"}, 2), {"ids": ["ceo"]})` exempts the CEO while every other host stays subject. Passing `who={"kind": "person"}` to a builder instead replaces the default outright and also matches attendees.
 - **Rescheduling:** Pass `Request(exclude_event_keys=[...])` to ignore the event being moved during blocking, rest, and cap evaluation.
 - **Shared events (`Request(occurrences=[...])`):** Build `Occurrence(event_key=..., span=..., participants=[...])` once for a multi-participant event so a pooled cap counts it once. A cap's `count` selector sees the union of `Occurrence.tags` (settable with `with_updates(occurrence, tags=[...])`) and every same-key block's tags.
-- **Public route projections:** `opportune.public_response(response: Response | Mapping[str, object])` and `opportune.public_slot_check(check: SlotCheck | Mapping[str, object])` return `PublicResponse` / `PublicSlotCheck`, dropping operator-only fields (`warnings`, `excluded`, `excluded_truncated`, each offer's `eligible`/`assignment`/`reserve`, and a slot check's `reasons`, `reserve`, and `warnings`). Each helper reads the model or the document it was stored or received as — a mapping read back from a cache, queue, or JSON column — and rejects a malformed document with `OpportuneError` code `invalid_argument` naming the field, never a raw `AttributeError` or `pydantic.ValidationError`. The full `Response` and `SlotCheck` stay unchanged for operator routes; public booking routes must explicitly project through `public_response` / `public_slot_check` to avoid leaking internal host IDs, rules, or calendar details.
+- **Public route projections:** `opportune.public_response(response: Response | Mapping[str, object])` and `opportune.public_slot_check(check: SlotCheck | Mapping[str, object])` return `PublicResponse` / `PublicSlotCheck`, dropping operator-only fields (`warnings`, `excluded`, `excluded_truncated`, each offer's `eligible`/`assignment`/`reserve`, and a slot check's `reasons`, `reserve`, and `warnings`) while keeping `next_cursor`, the token a visitor's next page sends back. Each helper reads the model or the document it was stored or received as — a mapping read back from a cache, queue, or JSON column — and rejects a malformed document with `OpportuneError` code `invalid_argument` naming the field, never a raw `AttributeError` or `pydantic.ValidationError`; a `next_cursor` that is present but not text is rejected the same way rather than served as a cursor. The full `Response` and `SlotCheck` stay unchanged for operator routes; public booking routes must explicitly project through `public_response` / `public_slot_check` to avoid leaking internal host IDs, rules, or calendar details.
 - **Single-part sugar (`opportune.sugar`):** `single_goal` (supports `display_zone`, `grid`, `candidates`, `part_id`, `tags`, and `travel`), `person`, `at_least`, and `offer_start`, `offer_end`, `offer_assigned_hosts`, `offer_calendar_unknown`, `offer_reserve`, and `offer_to_proposal` (accepting either an `Offer` model or a raw dict). Sugar builds the standard models with no parallel semantics.
 
 ### FastAPI: a lifespan engine and the async entry points

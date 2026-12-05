@@ -31,7 +31,7 @@ import { Engine, type Request } from "opportune";
  * A request with `null` on every field the specification defaults.
  *
  * Each null is the field's own default: an empty list or map, `busy`, not
- * all-day, every host, every booking, and no hours in a window.
+ * all-day, every host, every booking, no hours in a window, and no resume cursor.
  */
 const EVERY_DEFAULT_NULL: Request = {
   now: "2027-03-09T15:00Z",
@@ -65,6 +65,7 @@ const EVERY_DEFAULT_NULL: Request = {
   exclude_event_keys: null,
   calendars: { org: { zone: "UTC", working_days: "mon-fri", holidays: null } },
   weights: null,
+  cursor: null,
 };
 
 test("a typed request carrying null on every defaulted field is the document the engine answers", () => {

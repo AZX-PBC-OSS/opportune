@@ -626,8 +626,9 @@ impl MatchingCache {
         assignment
     }
 
-    /// Whether the requirement can be filled at one start when the caller no
-    /// longer needs the concrete assignment (past `request.limit()`).
+    /// Whether the requirement can be filled at one start when the caller needs no
+    /// concrete assignment: a start before the cursor, past `request.limit()`, or
+    /// one an attendee already blocks.
     ///
     /// A disjoint requirement answers this with the same scan the caller already
     /// made, so it is not keyed either: building the shape to key it on would cost
