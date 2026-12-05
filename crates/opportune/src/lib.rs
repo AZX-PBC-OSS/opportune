@@ -120,6 +120,7 @@ pub mod tags;
 pub mod time;
 
 mod caps;
+mod cursor;
 mod engine;
 mod eval;
 mod exclude;

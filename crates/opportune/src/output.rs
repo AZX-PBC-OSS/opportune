@@ -21,17 +21,29 @@ use crate::time::{Date, Instant};
 /// Builds the response: offers in start order, their date counts before the limit
 /// truncates the list, the exclusions the request asked to have explained, and
 /// the versions the answer came from.
+///
+/// `cursor_from` is the resume point validation decoded from `request.cursor`.
+/// The window-wide answer — the candidate starts, the date counts, the warnings
+/// and the exclusions — is computed over the whole search window on every page,
+/// so only the offers and the next cursor depend on where the page starts.
 pub(crate) fn response(
     engine: &Engine,
     request: &crate::model::Request,
     settings: &Settings<'_>,
+    cursor_from: Option<Instant>,
     warnings: Vec<Diagnostic>,
 ) -> Result<Response, Error> {
     let mut explain = request.explain.as_ref();
     let limit = request.limit();
     let mut offers = Vec::new();
     let mut starts = Vec::new();
-    let mut truncated = false;
+    // The first fillable start the limit left out, which is what makes the answer
+    // truncated. Tracking the start rather than a flag keeps `truncated` and
+    // `next_cursor` derived from one fact.
+    let mut first_unreturned_start: Option<Instant> = None;
+    // The start of the last offer this page emitted, which the next cursor resumes
+    // strictly after.
+    let mut last_emitted_start: Option<Instant> = None;
     let mut excluded = Vec::new();
     let mut reason_count = 0_usize;
     let mut excluded_truncated = false;
@@ -53,16 +65,21 @@ pub(crate) fn response(
         start_eligibility(settings, *start, &own, &mut eligible, &mut failed);
         let short = any_term_short(settings, &eligible);
         let attendee_blocked = settings.attendees.iter().any(|index| !eligible[*index]);
+        // Starts before the resume point are already answered: they still count
+        // toward the window's date counts, but they are neither offered nor
+        // counted as excluded.
+        let before_cursor = cursor_from.is_some_and(|from| *start < from);
         // Whether the offer list is already full, so this start can only add to
         // the date counts and to the explanation.
         let past_limit = offers.len() >= limit;
 
-        // Past the limit or when an attendee already blocks the offer, no
-        // concrete assignment is reported, so only joint fillability is needed
-        // (avoiding host-ID cloning and full lexicographic tie-breaking).
+        // Past the limit, before the cursor, or when an attendee already blocks
+        // the offer, no concrete assignment is reported, so only joint
+        // fillability is needed (avoiding host-ID cloning and full lexicographic
+        // tie-breaking).
         let (assignment, fillable) = if short {
             (None, false)
-        } else if past_limit || attendee_blocked {
+        } else if before_cursor || past_limit || attendee_blocked {
             (None, matching.can_fill(settings, &eligible))
         } else {
             let assignment = matching.assignment_at(settings, &eligible);
@@ -70,6 +87,12 @@ pub(crate) fn response(
             (assignment, fillable)
         };
         if fillable && !attendee_blocked {
+            // Every fillable start counts toward the window's date counts, on
+            // every page, which is what keeps them identical across pages.
+            starts.push(*start);
+            if before_cursor {
+                continue;
+            }
             if let Some(assignment) = assignment {
                 let assigned: Vec<&str> = assignment.iter().flatten().map(String::as_str).collect();
                 let flags = calendar_flags(settings, &assigned);
@@ -80,10 +103,10 @@ pub(crate) fn response(
                     events: vec![event],
                     flags,
                 });
+                last_emitted_start = Some(*start);
             } else {
-                truncated = true;
+                first_unreturned_start.get_or_insert(*start);
             }
-            starts.push(*start);
             continue;
         }
         let Some(limits) = explain else {
@@ -124,11 +147,28 @@ pub(crate) fn response(
     }
 
     let dates = date_counts(settings, &starts)?;
+    let truncated = first_unreturned_start.is_some();
+    // A page resumes strictly after the last offer it emitted, so a booking
+    // cancelled between `last_emitted_start` and `first_unreturned_start` is
+    // surfaced on the next page without repeating the offer already returned. A
+    // page that emitted nothing (a zero offer limit) resumes at the first bookable
+    // start instead, which the next page then offers inclusively.
+    let next_cursor = match first_unreturned_start {
+        Some(first) => {
+            let resume = match last_emitted_start {
+                Some(last) => Instant::from_minutes(last.minutes() + 1)?,
+                None => first,
+            };
+            Some(crate::cursor::encode(resume))
+        }
+        None => None,
+    };
 
     Ok(Response {
         offers,
         dates,
         truncated,
+        next_cursor,
         excluded,
         excluded_truncated,
         warnings,

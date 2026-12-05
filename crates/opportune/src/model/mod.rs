@@ -213,6 +213,17 @@ pub struct Request {
     /// Whether to report why candidate starts were not offered, or `None` for no
     /// explanation at all.
     pub explain: Option<Explain>,
+    /// Where to resume the search: the opaque token a previous
+    /// [`Response::next_cursor`] returned, or `None` to start at the beginning of
+    /// the search window.
+    ///
+    /// A cursor continues the same search rather than narrowing it, so the
+    /// window, the candidate starts, [`Response::dates`], and the exclusions are
+    /// the ones the whole window produces, and the offers resume after the ones
+    /// already returned. Treat the token as opaque: it must be in this engine's
+    /// cursor format, and anything else is rejected with `invalid_cursor` at
+    /// `/cursor`.
+    pub cursor: Option<String>,
 }
 
 impl Request {
@@ -231,6 +242,7 @@ impl Request {
             weights: BTreeMap::new(),
             limit: None,
             explain: None,
+            cursor: None,
         }
     }
 
@@ -323,6 +335,14 @@ impl Request {
     #[must_use]
     pub fn with_explain(mut self, limit: usize) -> Self {
         self.explain = Some(Explain::new(limit));
+        self
+    }
+
+    /// The request resuming from `cursor`, the opaque token a previous
+    /// [`Response::next_cursor`] returned.
+    #[must_use]
+    pub fn with_cursor(mut self, cursor: impl Into<String>) -> Self {
+        self.cursor = Some(cursor.into());
         self
     }
 

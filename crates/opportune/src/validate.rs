@@ -44,6 +44,10 @@ pub(crate) fn validate(engine: &Engine, request: &Request) -> Diagnostics {
 pub(crate) struct ValidatedSearch<'a> {
     pub(crate) diagnostics: Diagnostics,
     pub(crate) candidates: Vec<Instant>,
+    /// The resume point `request.cursor` decoded to, or `None` when the request
+    /// carries no cursor. Evaluation reads this decoded value rather than
+    /// decoding the token again, so validation and evaluation cannot disagree.
+    pub(crate) cursor: Option<Instant>,
     pub(crate) pre_resolved: Option<PreResolved<'a>>,
 }
 
@@ -72,8 +76,8 @@ fn validated_search<'a>(
     // A request the cheap caps and duration bounds rejected is answered by that
     // phase alone: the candidate generation a search check would pay for is
     // exactly the work the cap just refused.
-    let candidates = if common.stopped_at_cap {
-        Vec::new()
+    let (candidates, cursor) = if common.stopped_at_cap {
+        (Vec::new(), None)
     } else {
         validate_search(
             engine,
@@ -88,6 +92,7 @@ fn validated_search<'a>(
     ValidatedSearch {
         diagnostics: common.diagnostics,
         candidates,
+        cursor,
         pre_resolved,
     }
 }
@@ -261,12 +266,14 @@ fn common_checks<'a>(
 }
 
 /// The checks a search needs and a single proposed booking does not: the shape and
-/// the limits of candidate generation, and (when `check_windows` is set) whether
-/// any candidate's occupied range fits inside every window that applies.
+/// the limits of candidate generation, the resume point `request.cursor` names,
+/// and (when `check_windows` is set) whether any candidate's occupied range fits
+/// inside every window that applies.
 ///
-/// The starts it generated come back to the caller, which evaluates that same
-/// list. It is empty for a request that produces no start and for one these checks
-/// stopped short of, which they only do when they reject it.
+/// The starts it generated and the decoded resume point come back to the caller,
+/// which evaluates exactly those. The list is empty for a request that produces no
+/// start and for one these checks stopped short of, which they only do when they
+/// reject it.
 fn validate_search<'a>(
     engine: &Engine,
     request: &'a Request,
@@ -274,8 +281,12 @@ fn validate_search<'a>(
     applicable_rules: &[Applicable<'a>],
     check_windows: bool,
     diagnostics: &mut Diagnostics,
-) -> Vec<Instant> {
+) -> (Vec<Instant>, Option<Instant>) {
     check_search_shape(engine, request, diagnostics);
+    // Decoded once, in the same pass that judges the grid and the candidate
+    // starts: the resume point evaluation uses is this value, never a second
+    // decode.
+    let cursor = check_cursor(request, diagnostics);
     // Candidate generation is bounded by the configured maximum plus one: the
     // limits check only needs to know whether a request exceeds it, and a search
     // window a caller wrote past every limit must not allocate a start per minute
@@ -314,7 +325,7 @@ fn validate_search<'a>(
                 diagnostics
                     .errors
                     .push(Diagnostic::new(err.code(), err.to_string()).with_path(at));
-                return Vec::new();
+                return (Vec::new(), cursor);
             }
         }
     };
@@ -332,7 +343,7 @@ fn validate_search<'a>(
         || candidates.is_empty()
         || candidates.len() > engine.limits().max_candidate_starts
     {
-        return candidates;
+        return (candidates, cursor);
     }
     let within_window_limit =
         search_window_within_limit(engine.limits(), request.goal.search_window);
@@ -342,16 +353,16 @@ fn validate_search<'a>(
     // is skipped. Explicit candidate lists on an over-cap window are still judged
     // when their total grouped envelope work stays inside `envelope_limit`.
     if !within_window_limit && request.goal.candidates.is_none() {
-        return candidates;
+        return (candidates, cursor);
     }
     let envelope_limit = search_envelope_limit(engine.limits());
 
     let Some(part) = request.goal.part() else {
-        return candidates;
+        return (candidates, cursor);
     };
     let db = engine.time_zone_database();
     let Ok(event) = db.zone(request.goal.zone.as_str()) else {
-        return candidates;
+        return (candidates, cursor);
     };
 
     // Precompute candidate occupied spans once for participants using the part's
@@ -370,7 +381,7 @@ fn validate_search<'a>(
             &default_spans,
             diagnostics,
         );
-        return candidates;
+        return (candidates, cursor);
     }
 
     // Over-cap search window with explicit `goal.candidates`: reuse memoized
@@ -407,7 +418,7 @@ fn validate_search<'a>(
             diagnostics,
         );
     }
-    candidates
+    (candidates, cursor)
 }
 
 /// Checks `no_candidate_in_window` for a search within `max_search_window_days`,
@@ -657,6 +668,28 @@ fn check_search_shape(engine: &Engine, request: &Request, diagnostics: &mut Diag
             Diagnostic::new(err.code(), format!("grid zone: {err}"))
                 .with_path("/goal/grid/zone".to_owned()),
         );
+    }
+}
+
+/// The resume point `request.cursor` names, or `None` when the request carries
+/// none.
+///
+/// A cursor is search-only: a confirmation names the start it proposes, so an
+/// input that cannot be read resumes no search and decides nothing for it. An
+/// unresolvable token is reported at the field that wrote it and evaluates as
+/// `None`, which only keeps the rejected request from also reading as an
+/// unpaginated one — a request carrying an error is never answered.
+fn check_cursor(request: &Request, diagnostics: &mut Diagnostics) -> Option<Instant> {
+    let token = request.cursor.as_deref()?;
+    match crate::cursor::decode(token) {
+        Ok(from) => Some(from),
+        Err(error) => {
+            diagnostics.errors.push(
+                Diagnostic::new("invalid_cursor", error.to_string())
+                    .with_path("/cursor".to_owned()),
+            );
+            None
+        }
     }
 }
 
