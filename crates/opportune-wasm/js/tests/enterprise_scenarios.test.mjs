@@ -425,6 +425,9 @@ test("a monthly cap rolls at the calendar month", () => {
 });
 
 test("offer reserve returns the travel every event holds", () => {
+  // A multi-part offer holds travel per part: reading only the first event's
+  // reserve would pass every single-part fixture while dropping the holds a caller
+  // writes for the later parts of one visit.
   const toTheVisit = {
     kind: "travel",
     participant: "bob",
@@ -515,6 +518,7 @@ test("single goal carries the fields a real booking link needs", () => {
     zone: "UTC",
   }, "omitting the new fields keeps the shape the shortcut always built");
 
+  // Single-string shorthand and invalid-type guards match Python's `single_goal`.
   const shorthand = singleGoal("30m", { all: [person("ana")] }, {
     zone: "UTC",
     searchWindow: ["2027-06-14T08:00Z", "2027-06-15T08:00Z"],

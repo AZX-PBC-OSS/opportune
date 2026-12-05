@@ -15,7 +15,8 @@ use crate::occupancy;
 use crate::rules::{Applicable, named_tags};
 use crate::tags::Tag;
 use crate::time::{
-    Instant, StartBound, TimeZoneDatabase, WindowSpec, WorkingCalendar, Zone, ZoneSchedule,
+    Duration, Instant, StartBound, TimeZoneDatabase, WindowSpec, WorkingCalendar, Zone,
+    ZoneSchedule,
 };
 
 /// Appends `no_candidate_in_window` warnings for a valid search directly from
@@ -31,11 +32,8 @@ pub(crate) fn append_window_warnings(settings: &Settings<'_>, warnings: &mut Vec
         let mut any_span = false;
         let mut inside = false;
         for &start in &settings.candidates {
-            let Some(span) = occupied_span(settings.part, &participant.participant.id, start)
+            let Some(minutes) = occupied_span(settings.part, &participant.participant.id, start)
             else {
-                continue;
-            };
-            let Ok(minutes) = MinuteSpan::new(span.start().minutes(), span.end().minutes()) else {
                 continue;
             };
             any_span = true;
@@ -95,24 +93,7 @@ pub(super) fn warn_windows_within_limit<'a>(
             event,
             judged,
         };
-        let mut allowed: Option<Arc<IntervalSet>> = None;
-        let mut failed_build = false;
-        for &(_, position, spec) in &applicable.windows {
-            let Ok(minutes) = fixed.window(position, spec, &ctx) else {
-                failed_build = true;
-                break;
-            };
-            allowed = Some(match allowed {
-                Some(current) => Arc::new(current.intersection(&minutes)),
-                None => minutes,
-            });
-            if allowed.as_ref().is_some_and(|set| set.is_empty()) {
-                break;
-            }
-        }
-        let inside = !failed_build
-            && allowed.is_some_and(|allowed| spans.iter().any(|span| allowed.contains_span(span)));
-        if !inside {
+        if !any_span_fits_windows(&applicable.windows, spans, &mut fixed, &ctx) {
             push_no_candidate_in_window(&participant.id, &mut diagnostics.warnings);
         }
     }
@@ -388,19 +369,37 @@ pub(super) fn candidate_occupied_spans(
     };
     candidates
         .iter()
-        .filter_map(|&start| {
-            if occupancy::overflow(start, part.duration, before, after).is_some() {
-                return None;
-            }
-            let span = Span::new(
-                Instant::from_minutes(start.minutes() - before.minutes()).ok()?,
-                Instant::from_minutes(start.minutes() + part.duration.minutes() + after.minutes())
-                    .ok()?,
-            )
-            .ok()?;
-            MinuteSpan::new(span.start().minutes(), span.end().minutes()).ok()
-        })
+        .filter_map(|&start| occupied_minute_span(part.duration, before, after, start))
         .collect()
+}
+
+/// Whether at least one span in `spans` fits inside the intersection of all
+/// `windows` resolved through `memo` under `ctx`.
+///
+/// Returns `false` if any window fails to build, if the intersection becomes
+/// empty (short-circuiting remaining window builds), or if no span is contained
+/// in the resulting set.
+fn any_span_fits_windows<'a>(
+    windows: &[(&'a str, usize, &'a WindowSpec)],
+    spans: &[MinuteSpan],
+    memo: &mut FixedMinutes<'a>,
+    ctx: &WindowContext<'a, '_>,
+) -> bool {
+    let mut allowed: Option<Arc<IntervalSet>> = None;
+    for &(_, position, spec) in windows {
+        let Ok(minutes) = memo.window(position, spec, ctx) else {
+            return false;
+        };
+        let next = match allowed {
+            Some(current) => Arc::new(current.intersection(&minutes)),
+            None => minutes,
+        };
+        if next.is_empty() {
+            return false;
+        }
+        allowed = Some(next);
+    }
+    allowed.is_some_and(|allowed| spans.iter().any(|span| allowed.contains_span(span)))
 }
 
 /// Pushes one `no_candidate_in_window` warning for `participant`.
@@ -460,9 +459,7 @@ pub(super) fn warn_if_no_candidate_fits_window_over_cap<'a>(
         groups.push((from, until, occupied));
         from = until;
     }
-    let mut inside = false;
-    for (from, until, occupied) in groups {
-        let group = &spans[from..until];
+    let inside = groups.into_iter().any(|(from, until, occupied)| {
         let memo = memos.entry(occupied).or_default();
         let ctx = WindowContext {
             db,
@@ -471,46 +468,39 @@ pub(super) fn warn_if_no_candidate_fits_window_over_cap<'a>(
             event,
             judged: occupied,
         };
-        let mut allowed: Option<Arc<IntervalSet>> = None;
-        let mut failed_build = false;
-        for &(_, position, spec) in windows {
-            let Ok(minutes) = memo.window(position, spec, &ctx) else {
-                failed_build = true;
-                break;
-            };
-            allowed = Some(match allowed {
-                Some(current) => Arc::new(current.intersection(&minutes)),
-                None => minutes,
-            });
-            if allowed.as_ref().is_some_and(|set| set.is_empty()) {
-                break;
-            }
-        }
-        if !failed_build
-            && allowed.is_some_and(|allowed| group.iter().any(|span| allowed.contains_span(span)))
-        {
-            inside = true;
-            break;
-        }
-    }
+        any_span_fits_windows(windows, &spans[from..until], memo, &ctx)
+    });
     if !inside {
         push_no_candidate_in_window(participant, &mut diagnostics.warnings);
     }
 }
 
-/// The range a candidate start occupies for `participant`: the booking plus the
-/// travel they need, or `None` when the model cannot name one of its endpoints
-/// and no offer could report it.
-fn occupied_span(part: &Part, participant: &str, start: Instant) -> Option<Span> {
+/// The minute range a candidate start occupies for `participant`: the booking
+/// plus the travel they need, or `None` when the model cannot name one of its
+/// endpoints and no offer could report it.
+fn occupied_span(part: &Part, participant: &str, start: Instant) -> Option<MinuteSpan> {
     let (before, after) = part.travel.for_participant(participant);
-    if occupancy::overflow(start, part.duration, before, after).is_some() {
+    occupied_minute_span(part.duration, before, after, start)
+}
+
+/// The minute range a candidate start occupies with the given travel margins, or
+/// `None` when the model cannot name one of its endpoints and no offer could
+/// report it.
+fn occupied_minute_span(
+    duration: Duration,
+    before: Duration,
+    after: Duration,
+    start: Instant,
+) -> Option<MinuteSpan> {
+    if occupancy::overflow(start, duration, before, after).is_some() {
         return None;
     }
-    Span::new(
+    let span = Span::new(
         Instant::from_minutes(start.minutes() - before.minutes()).ok()?,
-        Instant::from_minutes(start.minutes() + part.duration.minutes() + after.minutes()).ok()?,
+        Instant::from_minutes(start.minutes() + duration.minutes() + after.minutes()).ok()?,
     )
-    .ok()
+    .ok()?;
+    MinuteSpan::new(span.start().minutes(), span.end().minutes()).ok()
 }
 
 /// Warns when the `lead_time` maximum ends before the earliest start the minimum

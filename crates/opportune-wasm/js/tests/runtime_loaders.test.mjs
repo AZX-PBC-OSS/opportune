@@ -17,7 +17,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
@@ -26,6 +26,33 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 /** The package root this suite belongs to, and its built `dist/` tree. */
 const PACKAGE = join(import.meta.dirname, "..");
 const DIST = join(PACKAGE, "dist");
+const MANIFEST = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
+
+/** Collects every `.js` target string from a package.json exports/imports map entry. */
+function collectJsTargets(node, excludedConditions = new Set()) {
+  const targets = [];
+  if (typeof node === "string") {
+    if (node.endsWith(".js")) {
+      targets.push(node);
+    }
+    return targets;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      targets.push(...collectJsTargets(item, excludedConditions));
+    }
+    return targets;
+  }
+  if (node !== null && typeof node === "object") {
+    for (const [key, value] of Object.entries(node)) {
+      if (excludedConditions.has(key)) {
+        continue;
+      }
+      targets.push(...collectJsTargets(value, excludedConditions));
+    }
+  }
+  return targets;
+}
 
 /** Run Node's own module loader even when the suite is invoked through Bun. */
 const NODE = process.versions.bun ? "node" : process.execPath;
@@ -51,15 +78,16 @@ test("each generated glue is the module system its target requires", async () =>
 });
 
 test("every shipped Node and web entry loads synchronously through CommonJS require()", () => {
+  // Derive CJS-loadable entries from package.json#exports plus package.json#imports["#wasm"],
+  // excluding the `workerd` condition because wasm-workerd.js uses a static `.wasm` import
+  // and is verified separately in `workerd_loader.test.mjs` and the Wrangler integration suite.
   const entries = [
-    "./dist/index.js",
-    "./dist/presets-entry.js",
-    "./dist/adapters/graph.js",
-    "./dist/adapters/google.js",
-    "./dist/web.js",
-    "./dist/wasm-node.js",
-    "./dist/wasm-web.js",
+    ...new Set([
+      ...collectJsTargets(MANIFEST.exports),
+      ...collectJsTargets(MANIFEST.imports?.["#wasm"], new Set(["workerd"])),
+    ]),
   ];
+  assert.ok(entries.length > 0, "package.json declares at least one CJS-loadable JS entry");
   const run = spawnSync(
     NODE,
     [

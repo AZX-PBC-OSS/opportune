@@ -13,7 +13,7 @@ export function block(span, tags = [], key = undefined) {
   return value;
 }
 
-/** The first failing reason per participant the response excluded at `start`. */
+/** All failing `[participant, code, rule]` triples the response excluded at `start`. */
 export function reasonsAt(response, start) {
   const excluded = response.excluded.find((entry) => entry.start === start);
   assert.ok(excluded !== undefined, `the response excludes no start at ${start}`);

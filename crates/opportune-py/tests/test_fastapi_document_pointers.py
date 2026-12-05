@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from fastapi import Request as HttpRequest
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic import Json as PydanticJson
@@ -26,7 +29,6 @@ from tests.fastapi_helpers import (
     create_app,
     findings,
     resolve_pointer,
-    serving_envelopes,
 )
 
 
@@ -95,6 +97,18 @@ class _PersonDraft(BaseModel):
     """A caller's own body whose one key is a term's tag and holds the same key."""
 
     person: _NestedPerson
+
+
+def serving_envelopes(app: FastAPI) -> FastAPI:
+    """`app` with the documented handler: one envelope for a refused body."""
+
+    @app.exception_handler(RequestValidationError)
+    async def unreadable(_: HttpRequest, error: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=422, content=error_envelope_from_validation_error(error).model_dump()
+        )
+
+    return app
 
 
 def _a_route_per_document_model() -> FastAPI:

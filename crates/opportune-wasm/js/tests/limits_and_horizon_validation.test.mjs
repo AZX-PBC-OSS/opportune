@@ -59,6 +59,8 @@ test("the default limits are the engine's own and override cleanly", () => {
   assert.equal(overridden.max_search_window_days, 120);
   assert.equal(overridden.max_participants, defaults.max_participants);
 
+  // The override is a document the native engine parses, not only a value this
+  // package carries: an engine built from it enforces the window it names.
   const narrow = new Engine(limitsWith({ max_search_window_days: 1 }));
   const outOfRange = rejection(() =>
     narrow.findAvailability({
@@ -160,6 +162,11 @@ test("horizon refuses a missing maximum instead of dropping the bound", () => {
 });
 
 test("horizon refuses an object that is no generated form", () => {
+  // The four generated forms are the schema's own: a `duration`, a `date`, a `days`
+  // count, or `calendar` with `working_days`. Any other object passes the type but
+  // has no field the engine reads, so sent as it stands the rule would be rejected
+  // with a pointer into a rule the caller never wrote — or, for an object whose own
+  // shape happens to look like one, enforce a bound the caller meant differently.
   const bogus = [
     {},
     { duration: "14d" },
@@ -183,6 +190,7 @@ test("horizon refuses an object that is no generated form", () => {
     assert.match(rejected.message, /is not a duration such as/, JSON.stringify(value));
   }
 
+  // The forms themselves still pass through unchanged, in either field order.
   assert.deepEqual(horizon({ calendar: "org", working_days: 3 }).params.max, {
     calendar: "org",
     working_days: 3,
@@ -191,6 +199,12 @@ test("horizon refuses an object that is no generated form", () => {
 });
 
 test("the four generated maximum forms are documents the engine reads", () => {
+  // A caller may write a `lead_time` maximum as the generated document instead of the
+  // shorthand, and the guard above copies rather than forwards it — so every one of
+  // the four forms has to be recognised by shape, not only the two the shorthand
+  // exercises. A branch that stopped matching `date` or `days` still leaves every
+  // shorthand case green while refusing a document the schema states, which is a
+  // generated value the caller cannot correct.
   for (const form of [
     { duration: "4h" },
     { date: "2027-07-01" },
@@ -202,6 +216,8 @@ test("the four generated maximum forms are documents the engine reads", () => {
     assert.notEqual(horizon(form).params.max, form, "the guard copies the form it accepts");
   }
 
+  // The copy is the wire document, so the engine is what has to read it: a bound the
+  // engine refused would be the preset handing back a rule no request can carry.
   const request = {
     now: "2027-06-14T00:00Z",
     goal: singleGoal("30m", { all: [person("ana")] }, {
@@ -216,16 +232,29 @@ test("the four generated maximum forms are documents the engine reads", () => {
 });
 
 test("horizon names the object it refuses, not the JavaScript type it arrived as", () => {
+  // The rejection exists so a caller reads back what they wrote where the schema reads
+  // a form. `{ hours: 4 }` is the mistake this guard is for — `hours` is not a field
+  // the wire names, and a message reading `[object Object]` sends its author to the
+  // wrong place, which is the diagnostic the pointer into a rule the caller never
+  // wrote was already giving them.
   const shown = (value) => rejection(() => horizon(value)).message;
   assert.match(shown({ hours: 4 }), /\{hours: 4\}/, "the message names the member that was written");
   assert.match(shown({ duration: "4h", extra: true }), /extra: true/);
 
+  // A member is shown by the text it has, so the message never names a document the
+  // caller did not write: `JSON.stringify` would drop the `undefined` that caused the
+  // refusal and write `Infinity` as `null`, and an object that is not a mapping would
+  // become `{}` — telling the author of a `Date` or a class instance that they passed
+  // an empty object. Each of these is a value a caller has to read back verbatim.
   assert.match(shown({ days: "7" }), /\{days: "7"\}/, "a string and a number are not one member");
   assert.match(shown({ duration: "4h", days: undefined }), /days: undefined/);
   assert.match(shown({ days: Infinity }), /days: Infinity/);
   assert.match(shown(new Map([["duration", "4h"]])), /\bmap\b/);
   assert.match(shown(new (class Calendar {})()), /\bcalendar\b/);
 
+  // The message is built from the caller's own value, so it must not become a second
+  // failure or grow with it: a value with no text of its own is still this rejection,
+  // and a large object is echoed only far enough to identify it.
   const circular = {};
   circular.self = circular;
   assert.equal(rejection(() => horizon(circular)).code, "invalid_argument");
@@ -239,6 +268,10 @@ test("horizon names the object it refuses, not the JavaScript type it arrived as
 });
 
 test("an empty limits document is the engine's own defaults, not a limit of zero", () => {
+  // Every cap is optional on the wire, so `{}` has to mean the engine defaults
+  // rather than a cap of zero: a partial config must not refuse every request.
+  // The same request answers identically from an engine built with `{}` and from
+  // one built with no limits at all.
   const request = {
     now: "2027-06-14T08:00Z",
     goal: singleGoal("30m", { all: [person("ana")] }, {
@@ -256,6 +289,7 @@ test("an empty limits document is the engine's own defaults, not a limit of zero
   assert.equal(empty.findAvailabilityJson(request), defaults.findAvailabilityJson(request));
   assert.ok(JSON.parse(empty.findAvailabilityJson(request)).offers.length > 0);
 
+  // A cap that is stated still applies, with the rest defaulted.
   using crowded = new Engine({ max_participants: 1 });
   assert.throws(() => crowded.findAvailability(request), OpportuneError);
   assert.equal(defaultLimits().max_participants, 500);

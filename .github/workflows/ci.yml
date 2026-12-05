@@ -93,11 +93,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -224,11 +220,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -368,11 +360,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -440,17 +428,11 @@ jobs:
         # uv builds the extension from an sdist unpacked in its cache, outside the
         # checkout, where rust-toolchain.toml does not reach and rustup falls back to
         # the runner's default toolchain — the ambient drift the Makefile exports the
-        # same pin against for local `make dev` and `make wheel`. Deriving the value
-        # the same way keeps this job's compile on the channel rust-toolchain.toml
-        # names; the empty check turns a deleted or malformed pin into a red job
-        # instead of a silent fallback.
+        # same pin against for local `make dev` and `make wheel`. `make -s rust-toolchain`
+        # fails closed if the pin is missing or empty instead of falling back silently.
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "RUSTUP_TOOLCHAIN=${channel}" >> "${GITHUB_ENV}"
 
       - name: Build the extension and sync the test environment
@@ -461,10 +443,22 @@ jobs:
         # earlier commit and report it green. The flag makes uv build the package from this
         # checkout on every run, and the restored cache keeps that build incremental.
         # `make dev` carries the same flag for the same reason.
-        run: uv sync --locked --reinstall-package opportune --python ${{ matrix.python }} --project crates/opportune-py
+        env:
+          MATRIX_PYTHON: ${{ matrix.python }}
+        run: uv sync --locked --reinstall-package opportune --python "${MATRIX_PYTHON}" --project crates/opportune-py
+
+      - name: Assert the synced Python interpreter matches the matrix
+        # `uv run --no-sync` executes whatever interpreter is already in `.venv` without
+        # re-validating it against `--python`, so verify that the synced environment
+        # actually uses this matrix leg's major.minor version before running tests.
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync --project crates/opportune-py python -c 'import os, sys; actual = f"{sys.version_info.major}.{sys.version_info.minor}"; expected = os.environ["EXPECTED_PYTHON"]; assert actual == expected, f"expected Python {expected}, got {sys.version}"'
 
       - name: Pytest
-        run: uv run --no-sync --python ${{ matrix.python }} --project crates/opportune-py pytest crates/opportune-py/tests
+        run: uv run --no-sync --project crates/opportune-py pytest crates/opportune-py/tests
 
       - name: Install Node
         # Pyright's Python wrapper runs its language server on Node and prefers a `node`
@@ -477,9 +471,14 @@ jobs:
       - name: Check the documented Python snippets
         # Pyright strict over every classified `python` fence, then each whole program
         # executed inside this matrix interpreter's already-synced venv against the
-        # extension built above. `--no-sync --python ${{ matrix.python }}` prevents uv
-        # from replacing `.venv` with `.python-version` (3.14) and a cached wheel.
-        run: uv run --no-sync --python ${{ matrix.python }} --project crates/opportune-py python crates/opportune-py/bin/doc_snippets.py --python
+        # extension built above. `--no-sync` preserves `.venv` instead of replacing it
+        # with `.python-version` (3.14) and a cached wheel.
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync --project crates/opportune-py python -c 'import os, sys; actual = f"{sys.version_info.major}.{sys.version_info.minor}"; expected = os.environ["EXPECTED_PYTHON"]; assert actual == expected, f"expected Python {expected}, got {sys.version}"'
+          uv run --no-sync --project crates/opportune-py python crates/opportune-py/bin/doc_snippets.py --python
 
   test-wasm:
     # The npm package's own suite over the module it ships: every committed golden
@@ -512,11 +511,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -643,6 +638,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           tarballs=("${RUNNER_TEMP}"/opportune-*.tgz)
+          printf 'tarballs: %d\n' "${#tarballs[@]}"
           test "${#tarballs[@]}" -eq 1
           make test-wasm-workerd WORKERD_TARBALL="${tarballs[0]}"
 
@@ -683,6 +679,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           tarballs=("${RUNNER_TEMP}"/opportune-*.tgz)
+          printf 'tarballs: %d\n' "${#tarballs[@]}"
           test "${#tarballs[@]}" -eq 1
           make test-wasm-web WEB_TARBALL="${tarballs[0]}"
 
@@ -707,11 +704,7 @@ jobs:
       - name: Export the pinned Rust toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "RUSTUP_TOOLCHAIN=${channel}" >> "${GITHUB_ENV}"
 
       - name: Build sdist and wheel
@@ -725,6 +718,7 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           wheels=(dist/*.whl)
+          printf 'wheels: %d\n' "${#wheels[@]}"
           test "${#wheels[@]}" -eq 1
           case "${wheels[0]}" in
             *-cp312-abi3-*) ;;
@@ -741,6 +735,7 @@ jobs:
           shopt -s nullglob
           wheels=(dist/*.whl)
           sdists=(dist/*.tar.gz)
+          printf 'wheels: %d, sdists: %d\n' "${#wheels[@]}" "${#sdists[@]}"
           test "${#wheels[@]}" -eq 1
           test "${#sdists[@]}" -eq 1
           rm -rf /tmp/dist-licences

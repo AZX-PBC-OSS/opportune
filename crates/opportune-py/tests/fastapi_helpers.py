@@ -248,18 +248,6 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     return app
 
 
-def serving_envelopes(app: FastAPI) -> FastAPI:
-    """`app` with the documented handler: one envelope for a refused body."""
-
-    @app.exception_handler(RequestValidationError)
-    async def unreadable(_: HttpRequest, error: RequestValidationError) -> JSONResponse:
-        return JSONResponse(
-            status_code=422, content=error_envelope_from_validation_error(error).model_dump()
-        )
-
-    return app
-
-
 def findings(answer: httpx2.Response) -> list[dict[str, Any]]:
     """The findings of the 422 `answer`'s envelope."""
     body: dict[str, Any] = answer.json()

@@ -26,6 +26,9 @@ import test from "node:test";
 /** The npm package root, one level above `tests/`. */
 const JS_PACKAGE = join(import.meta.dirname, "..");
 
+/** Upper bound for local build and bundle child processes. */
+const CHILD_TIMEOUT_MS = 30_000;
+
 test("building the package removes stale artifacts a previous build left in dist/", () => {
   const root = mkdtempSync(join(tmpdir(), "opportune-clean-build-"));
   try {
@@ -41,7 +44,12 @@ test("building the package removes stale artifacts a previous build left in dist
     mkdirSync(dirname(sentinel), { recursive: true });
     writeFileSync(sentinel, "module.exports = 'stale';\n");
 
-    const run = spawnSync("npm", ["run", "build"], { cwd: root, encoding: "utf8" });
+    const run = spawnSync("npm", ["run", "build"], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: CHILD_TIMEOUT_MS,
+    });
+    assert.equal(run.error, undefined, `npm run build did not finish: ${run.error?.message}`);
     assert.equal(run.status, 0, `the build failed: ${run.stderr}`);
     assert.equal(
       existsSync(sentinel),
@@ -67,7 +75,9 @@ test("the bundle refuses to publish different web and Node Wasm modules", () => 
     const failed = spawnSync(process.execPath, ["bin/bundle-module.mjs"], {
       cwd: root,
       encoding: "utf8",
+      timeout: CHILD_TIMEOUT_MS,
     });
+    assert.equal(failed.error, undefined, `bundle-module did not finish: ${failed.error?.message}`);
     assert.notEqual(failed.status, 0, `different target modules were accepted:\n${failed.stdout}`);
     assert.match(
       failed.stderr,
@@ -79,7 +89,9 @@ test("the bundle refuses to publish different web and Node Wasm modules", () => 
     const repaired = spawnSync(process.execPath, ["bin/bundle-module.mjs"], {
       cwd: root,
       encoding: "utf8",
+      timeout: CHILD_TIMEOUT_MS,
     });
+    assert.equal(repaired.error, undefined, `bundle-module did not finish: ${repaired.error?.message}`);
     assert.equal(repaired.status, 0, `the restored targets did not bundle:\n${repaired.stderr}`);
   } finally {
     rmSync(root, { recursive: true, force: true });

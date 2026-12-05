@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := check
 
-.PHONY: check install dev lint check-version test test-rust test-py test-matrix wasm test-wasm test-wasm-workerd test-wasm-web wasm-size wheel deny docs docs-serve check-docs determinism stress codegen check-codegen codegen-ts check-codegen-ts check-docs-snippets test-docs-snippets-py test-docs-snippets-ts
+.PHONY: check install dev lint check-version rust-toolchain test test-rust test-py test-matrix wasm test-wasm test-wasm-workerd test-wasm-web wasm-size wheel deny docs docs-serve check-docs determinism stress codegen check-codegen codegen-ts check-codegen-ts check-docs-snippets test-docs-snippets-py test-docs-snippets-ts
 
 # sccache pays off across repeated clean builds and worktrees, where rust-cache's
 # per-checkout target directory cannot help. A local size cap keeps the cache
@@ -12,6 +12,10 @@ SCCACHE_CACHE_SIZE ?= 5G
 export SCCACHE_CACHE_SIZE
 endif
 
+# Single parser for `rust-toolchain.toml`'s channel pin, shared by `RUSTUP_TOOLCHAIN`,
+# `rust-toolchain`, and `check-version` so every local and CI caller reads the file one way.
+RUST_TOOLCHAIN_CHANNEL_CMD := sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml
+
 # uv builds the extension from an sdist unpacked in a cache directory outside the
 # repository, where rust-toolchain.toml does not reach and rustup falls back to the
 # developer's default toolchain. A default older than the MSRV then fails install, dev and
@@ -19,10 +23,22 @@ endif
 # inside the repository, where the pin does apply — keep passing. Export the pin so every
 # target compiles with the same toolchain; ?= leaves it overridable from the environment,
 # and a cargo that is not a rustup shim simply ignores the variable.
-RUSTUP_TOOLCHAIN ?= $(shell sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+RUSTUP_TOOLCHAIN ?= $(shell $(RUST_TOOLCHAIN_CHANNEL_CMD))
 ifneq ($(RUSTUP_TOOLCHAIN),)
 export RUSTUP_TOOLCHAIN
 endif
+
+# Prints the pinned Rust toolchain channel from `rust-toolchain.toml` and fails closed
+# when the pin is missing or empty. Workflows call `make -s rust-toolchain` instead of
+# re-implementing the parser.
+rust-toolchain:
+	@set -eu; \
+	channel="$$($(RUST_TOOLCHAIN_CHANNEL_CMD))"; \
+	if [ -z "$$channel" ]; then \
+		echo "rust-toolchain: rust-toolchain.toml declares no channel" >&2; \
+		exit 1; \
+	fi; \
+	printf '%s\n' "$$channel"
 
 # The cargo commands run from the repository root, where the virtual workspace and
 # Cargo.lock live. The uv commands name crates/opportune-py, where the Python
@@ -346,7 +362,7 @@ check-version:
 	constants="$$(python3 -c 'import re; m = re.search(r"export const VERSION: string = \"([^\"]+)\"", open("$(JS)/src/constants.ts").read()); print(m.group(1) if m else "")')"; \
 	manifest="$$(python3 -c 'import json; print(json.load(open(".release-please-manifest.json"))["."])')"; \
 	msrv="$$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"; \
-	channel="$$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"; \
+	channel="$$($(RUST_TOOLCHAIN_CHANNEL_CMD))"; \
 	if [ -z "$$workspace" ] || [ "$$workspace" != "$$file" ] || [ "$$workspace" != "$$npm" ] || [ "$$workspace" != "$$npm_lock" ] || [ "$$workspace" != "$$npm_lock_root" ] || [ "$$workspace" != "$$constants" ] || [ "$$workspace" != "$$manifest" ]; then \
 		echo "version drift: Cargo.toml=$$workspace version.txt=$$file npm=$$npm npm-lock=$$npm_lock npm-lock-root=$$npm_lock_root constants.ts=$$constants .release-please-manifest.json=$$manifest"; \
 		echo "release-please's extra-files entry is what keeps them equal; fix all six together"; \

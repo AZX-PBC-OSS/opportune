@@ -113,9 +113,17 @@ test("unless composes the exception into an unconditional and a scoped rule", ()
     "chaining a second exception nests a new `all` rather than replacing the first",
   );
 
+  // A rule whose `when` was left at the wire's `null` is unconditional too: the
+  // field is nullable and the engine reads it as `true`.
   assert.deepEqual(unless({ ...hours, when: null }, vip).when, { not: vip });
+
+  // `true` is the spelling a rule read back from storage carries: the wire writes
+  // `when` on every rule, and `true` is what it writes for every booking.
   assert.deepEqual(unless({ ...hours, when: true }, vip).when, { not: vip });
 
+  // A value that is not a rule object is rejected here rather than composed into
+  // one: spreading a list of rules, or a primitive, would build an object with no
+  // `kind` that the engine rejects at a rule the caller never wrote.
   for (const [notARule, named] of [
     [null, /null/],
     [[hours], /list/],
@@ -131,6 +139,8 @@ test("unless composes the exception into an unconditional and a scoped rule", ()
 
 test("andWho narrows the wire's default host selector instead of replacing it", () => {
   const hours = businessHours("mon-fri", "09:00-17:00", { zone: "UTC" });
+  // A preset leaves `who` off: the wire reads the omitted field as `{ role: "host" }`,
+  // which is not `true`.
   assert.equal(hours.who, undefined, "the preset leaves `who` to the wire's default");
 
   const people = { kind: "person" };
@@ -145,17 +155,27 @@ test("andWho narrows the wire's default host selector instead of replacing it", 
   assert.deepEqual(narrowed.params, hours.params, "the parameters are untouched");
   assert.equal(narrowed.when, hours.when, "`when` is untouched");
 
+  // `null` is the same omission spelled out, which is what a rule read back from
+  // storage may carry.
   assert.deepEqual(andWho({ ...hours, who: null }, people).who, {
     all: [{ role: "host" }, people],
   });
+
+  // `true` is a value the caller wrote, so it keeps meaning every participant.
   assert.deepEqual(andWho({ ...hours, who: true }, people).who, people);
+
+  // An existing `all` gains one clause rather than nesting, so a chain stays flat.
   assert.deepEqual(andWho(andWho(hours, people), { tag: "senior" }).who, {
     all: [{ role: "host" }, people, { tag: "senior" }],
   });
+
+  // Anything else becomes an `all` of the two.
   assert.deepEqual(andWho({ ...hours, who: { ids: ["ana"] } }, people).who, {
     all: [{ ids: ["ana"] }, people],
   });
 
+  // A value that is not a rule object is rejected by the same guard `unless` uses,
+  // so spreading a list or a primitive never builds a rule with no `kind`.
   for (const [notARule, named] of [
     [null, /null/],
     [[hours], /list/],
@@ -174,6 +194,12 @@ test("andWho and exceptWho carry a malformed who to the engine instead of throwi
   const hours = businessHours("mon-fri", "09:00-17:00", { zone: "UTC" });
   const people = { kind: "person" };
 
+  // A JavaScript caller is not type-checked, so `who` is whatever the caller's
+  // variable held. The narrowing reads `who` with the `in` operator, which throws
+  // a raw TypeError on every primitive, so the shape is confirmed before it is
+  // read — and a value that is not a selector object is carried through
+  // untouched, for the engine's structured validation to reject at the field the
+  // caller wrote.
   for (const who of [0, false, "host", 1n, ["vip"]]) {
     for (const narrow of [andWho, exceptWho]) {
       const rule = narrow({ ...hours, who }, people);
@@ -183,12 +209,18 @@ test("andWho and exceptWho carry a malformed who to the engine instead of throwi
     }
   }
 
+  // A null-prototype object is a selector the caller wrote, not a malformed one:
+  // it is read and wrapped like any other.
   const plain = Object.assign(Object.create(null), { ids: ["ana"] });
   assert.deepEqual(andWho({ ...hours, who: plain }, people).who, { all: [plain, people] });
   assert.deepEqual(exceptWho({ ...hours, who: plain }, people).who, {
     all: [plain, { not: people }],
   });
 
+  // The carried value does reach structured validation: the engine rejects the
+  // rule with an OpportuneError naming the selector it wanted, not a TypeError
+  // from the preset. (BigInt is left to the preset layer above: it does not
+  // survive JSON serialization to reach the engine at all.)
   const booking = (rules) => ({
     now: "2027-06-14T00:00Z",
     goal: singleGoal("30m", { all: [person("ana")] }, {
@@ -215,6 +247,12 @@ test("andWho and exceptWho carry a malformed who to the engine instead of throwi
     assert.match(error.message, /selector/, `who ${String(who)}`);
   }
 
+  // A function or a symbol is the one malformed value the engine can never judge:
+  // `JSON.stringify` drops the object member holding it, so the wire reads the absent
+  // `who` as its own `{ role: "host" }` default and answers a rule the caller never
+  // wrote — the narrowing silently gone, a resource room it was meant to keep out
+  // still in, and nothing failing. Both entry points refuse it structurally instead,
+  // whichever argument carries it.
   for (const unspellable of [() => true, Symbol("vip")]) {
     for (const narrow of [andWho, exceptWho]) {
       const rejected = rejection(() => narrow({ ...hours, who: unspellable }, people));
@@ -225,12 +263,19 @@ test("andWho and exceptWho carry a malformed who to the engine instead of throwi
       assert.equal(rejected.code, "invalid_type", `${narrow.name} with an unspellable who`);
       assert.match(rejected.message, /`who`/, `${narrow.name} names the field it refused`);
     }
+    // A rule whose own `who` is `true` returns the selector bare, so an unspellable one
+    // would vanish the same way and leave the rule at the wire's default.
     const rejected = rejection(() => andWho({ ...hours, who: true }, unspellable));
     assert.ok(rejected instanceof OpportuneError, String(rejected?.constructor?.name));
     assert.equal(rejected.code, "invalid_type", "andWho with an unspellable selector");
     assert.match(rejected.message, /`selector`/, "andWho names the argument it refused");
   }
 
+  // `exceptWho` wraps its selector before `andWho` reads it. A function inside `{ not: }`
+  // is written by the wire as `{}` — an object naming no selector — so the wrapped value
+  // is now refused at the preset, naming `selector`, rather than being carried to the
+  // engine as an empty object. What it must never do is be silently accepted, which the
+  // old spelling was one `JSON.stringify` away from.
   const wrapped = rejection(() => exceptWho({ ...hours, who: true }, () => true));
   assert.ok(wrapped instanceof OpportuneError, String(wrapped));
   assert.equal(wrapped.code, "invalid_type", "exceptWho's wrapped selector writes no selector");
@@ -238,6 +283,14 @@ test("andWho and exceptWho carry a malformed who to the engine instead of throwi
 });
 
 test("a preset refuses a who or when the wire writes as no selector", () => {
+  // `who` and `when` are the callers' own selectors, and a rule the preset build leaves
+  // them off is read by the engine as its default — every host, every booking. A value
+  // the wire writes as no selector at all therefore has to be refused here, because the
+  // same rule used to leave the preset with the default the caller meant to override: a
+  // personal link that reached every host, or a cap that applied to every booking, with
+  // nothing failing. `JSON.stringify` writes no member for a function or a symbol, and
+  // writes `{}` for a `Map`, a `Set`, a `RegExp` or an empty object — and `null` for an
+  // invalid `Date`, which the wire reads as the default name — so the spelling decides.
   const dropped = [
     ["a function", () => true],
     ["a symbol", Symbol("vip")],
@@ -265,12 +318,18 @@ test("a preset refuses a who or when the wire writes as no selector", () => {
     }
   }
 
+  // What the wire does carry is still written exactly as the caller gave it. A selector
+  // object and the `null` that is the wire's own default reach the rule unchanged, an
+  // absent one stays absent, and `true` stays the unconditional selector.
   const hours = businessHours("mon-fri", "09:00-17:00", { who: { ids: ["ana"] } });
   assert.deepEqual(hours.who, { ids: ["ana"] });
   assert.equal(businessHours("mon-fri", "09:00-17:00", { who: null }).who, null);
   assert.equal(businessHours("mon-fri", "09:00-17:00", { who: true }).who, true);
   assert.equal("who" in businessHours(), false, "an absent who is still absent");
 
+  // The check reads the JSON spelling, not the keys: a class instance whose own fields
+  // are the members the wire reads is a selector, a boxed boolean spells the `true` the
+  // wire reads as unconditional, and an object with a `toJSON` is whatever that returns.
   class Ids {
     constructor() {
       this.ids = ["ana"];
@@ -289,6 +348,8 @@ test("a preset refuses a who or when the wire writes as no selector", () => {
     );
   }
 
+  // A `Date` is not silently emptied: a valid one spells its instant, so the rule carries
+  // it and the engine rejects it at the field the caller wrote, with the pointer.
   const asDate = businessHours("mon-fri", "09:00-17:00", {
     who: new Date("2027-06-14T00:00:00Z"),
   });
@@ -311,6 +372,11 @@ test("a preset refuses a who or when the wire writes as no selector", () => {
   assert.equal(dated.code, "invalid_type", "the engine rejects the carried Date at its field");
   assert.match(dated.message, /selector/, "the engine names the selector it wanted");
 
+  // The rule the caller wrote is what the engine evaluates, so a selector carried here
+  // is visible in the answer: the rule constrains `ana` alone, and `tom` — a host in a
+  // zone whose working day is over at this instant — stays an eligible candidate. A
+  // `who` the wire dropped would leave the host default in place, and the same rule
+  // would have excluded him.
   const request = {
     now: "2027-06-14T00:00Z",
     goal: singleGoal("30m", { all: [atLeast(1, { role: "host" })] }, {
@@ -334,6 +400,10 @@ test("a preset refuses a who or when the wire writes as no selector", () => {
 });
 
 test("andWho keeps a host rule off a resource room and off an attendee", () => {
+  // Everyone here finished late on Monday, so a `rest` rule's reach is exactly what
+  // decides whether Tuesday's 07:00 start is offered: with the default `who` the rule
+  // protects the night after any host's late meeting, and narrowing it to people must
+  // leave a room's early morning alone without letting the attendee's late meeting in.
   const late = (id, extra) => ({
     id,
     zone: "UTC",
@@ -355,6 +425,7 @@ test("andWho keeps a host rule off a resource room and off an attendee", () => {
   const night = () => rest("22:00", "08:00");
   const people = { kind: "person" };
 
+  // A room is a host, so the default `who` reaches it and the rest rule holds the slot.
   const roomOnly = [late("room-4", { kind: "resource" })];
   assert.deepEqual(starts(findAvailability(booking(roomOnly, [night()]))), []);
   assert.deepEqual(
@@ -363,6 +434,9 @@ test("andWho keeps a host rule off a resource room and off an attendee", () => {
     "`andWho(person)` keeps a resource room out of a host rule",
   );
 
+  // A human host and an attendee who finished late: the default `who` never reaches
+  // the attendee, so the start is offered either way — which is why replacing `who`
+  // is the call that changes the answer.
   const pair = [free("ana"), late("tom", { role: "attendee" })];
   assert.deepEqual(starts(findAvailability(booking(pair, [night()]))), ["2027-06-15T07:00Z"]);
   assert.deepEqual(
@@ -412,6 +486,8 @@ test("exceptWho exempts the named host and leaves every other participant alone"
     explain: { limit: 100 },
   });
 
+  // An ordinary host already holds Monday's one meeting, so the cap reaches her.
+  // `ceo` rides along because `who` names her, not because she is judged here.
   const ana = findAvailability(asks("ana", [meeting("ana"), free("ceo")]));
   assert.deepEqual(starts(ana), [], "the cap still binds a host it does not except");
   assert.ok(
@@ -419,12 +495,15 @@ test("exceptWho exempts the named host and leaves every other participant alone"
     JSON.stringify(reasonsAt(ana, "2027-06-14T14:00Z")),
   );
 
+  // The excepted host is the same shape, and the cap does not judge her.
   assert.deepEqual(
     starts(findAvailability(asks("ceo", [meeting("ceo")]))),
     ["2027-06-14T14:00Z"],
     "`exceptWho` narrows `who` instead of replacing it, so the exempt host fits",
   );
 
+  // A free host carrying an attendee whose day is full: keeping the default host
+  // clause is what leaves the attendee out of the cap's judgement.
   assert.deepEqual(
     starts(
       findAvailability(
@@ -435,6 +514,8 @@ test("exceptWho exempts the named host and leaves every other participant alone"
     "the default `Role.Host` clause keeps an attendee out of the cap",
   );
 
+  // Reaching people by replacing `who` instead drags the attendee in, which is the
+  // footgun `exceptWho` exists to avoid.
   const withoutHostClause = exceptWho(
     capPerDay({ tag: "meeting" }, 1, { who: { kind: "person" } }),
     { ids: ["ceo"] },
@@ -452,6 +533,9 @@ test("exceptWho exempts the named host and leaves every other participant alone"
 });
 
 test("two hosts keep their own rule IDs when `andWho` bounds them to disjoint people", () => {
+  // The same local ID on two participants is what a caller writing per-host policies
+  // wants, and `andWho` is what scopes it: alice's `weekly_hours` and bob's are two
+  // rules with one ID, and the engine judges each host only by her own.
   const host = (id) => ({ id, zone: "UTC", calendar: [] });
   const request = (rules, who) => ({
     now: "2027-06-14T00:00Z",
@@ -469,6 +553,8 @@ test("two hosts keep their own rule IDs when `andWho` bounds them to disjoint pe
     andWho(weeklyHours({ mon: "13:00-15:00" }, { zone: "UTC" }), { ids: ["bob"] }),
   ];
 
+  // Both rules carry `weekly_hours`; the engine accepts them because no participant
+  // can be judged by both, and each host is booked only inside her own hours.
   assert.deepEqual(scoped.map((rule) => rule.id), ["weekly_hours", "weekly_hours"]);
   assert.deepEqual(new Engine().validate(request(scoped, "alice")).errors, []);
 
@@ -479,6 +565,8 @@ test("two hosts keep their own rule IDs when `andWho` bounds them to disjoint pe
     JSON.stringify(reasonsAt(alice, "2027-06-14T13:00Z")),
   );
 
+  // Bob's identical ID is his own rule, not alice's: the rejection cites the
+  // unprefixed ID beside the participant it judged, and bob is the one judged here.
   const bob = findAvailability(request(scoped, "bob"));
   assert.deepEqual(starts(bob), ["2027-06-14T13:00Z", "2027-06-14T14:00Z"]);
   assert.ok(
@@ -486,6 +574,9 @@ test("two hosts keep their own rule IDs when `andWho` bounds them to disjoint pe
     JSON.stringify(reasonsAt(bob, "2027-06-14T09:00Z")),
   );
 
+  // A participant two rules of the same ID both reach is a duplicate, and so is a rule
+  // that fits no explicit set: the engine still refuses the document rather than
+  // silently applying one of them.
   const overlap = [
     andWho(weeklyHours({ mon: "09:00-11:00" }, { zone: "UTC" }), { ids: ["alice", "bob"] }),
     andWho(weeklyHours({ mon: "13:00-15:00" }, { zone: "UTC" }), { ids: ["bob"] }),

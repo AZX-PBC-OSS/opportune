@@ -66,11 +66,7 @@ jobs:
         if: ${{ steps.release.outputs.prs_created == 'true' }}
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}

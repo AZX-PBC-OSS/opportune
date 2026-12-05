@@ -30,14 +30,14 @@ jobs:
             exit 1
           fi
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
-          # The same gate `make lint` and ci.yml's lint job run: 5-way parity across
-          # Cargo.toml, version.txt, the npm package's manifest, its TypeScript
-          # `VERSION` constant and release-please's own manifest, plus
+          # The same gate `make lint` and ci.yml's lint job run (`make check-version`):
+          # version parity across Cargo.toml, version.txt, the npm package's manifest,
+          # both version fields in its lockfile, its TypeScript `VERSION` constant, and
+          # release-please's own manifest, plus toolchain parity checking
           # rust-toolchain.toml's channel against the declared MSRV. release-please's
-          # `extra-files` entries are what keep the version files together; a hand
-          # edit of any one of them — or a toolchain pin left
-          # behind by an MSRV bump — fails this tag instead of publishing a version
-          # the release PR did not declare.
+          # `extra-files` entries keep the version files together; a hand edit of any
+          # one of them — or a toolchain pin left behind by an MSRV bump — fails this
+          # tag instead of publishing a version the release PR did not declare.
           make check-version
           printf 'tag %s, workspace version %s\n' "${GITHUB_REF_NAME}" "${version}"
           test "v${version}" = "${GITHUB_REF_NAME}"
@@ -75,11 +75,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -248,11 +244,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
@@ -447,11 +439,7 @@ jobs:
         id: rust-toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}

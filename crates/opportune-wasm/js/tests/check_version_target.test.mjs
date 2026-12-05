@@ -70,9 +70,16 @@ function sandbox() {
   return root;
 }
 
+/** Upper bound for local `make check-version` invocations. */
+const CHILD_TIMEOUT_MS = 30_000;
+
 /** Runs `make check-version` in `root` and returns the completed process. */
 function checkVersion(root) {
-  const result = spawnSync("make", ["check-version"], { cwd: root, encoding: "utf8" });
+  const result = spawnSync("make", ["check-version"], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: CHILD_TIMEOUT_MS,
+  });
   assert.equal(result.error, undefined, `make check-version ran: ${result.error}`);
   return result;
 }
@@ -100,9 +107,11 @@ test("the committed tree passes check-version", () => {
     0,
     `check-version rejected the committed tree:\n${result.stdout}${result.stderr}`,
   );
-  for (const source of VERSION_SOURCES) {
-    assert.ok(result.stdout.includes(version()), `${source} is not reported by check-version`);
-  }
+  const release = version();
+  assert.ok(
+    result.stdout.includes(`check-version: ${release}`),
+    `check-version did not report ${release}:\n${result.stdout}`,
+  );
 });
 
 test("a version drifting in any one of the six sources fails check-version", () => {
