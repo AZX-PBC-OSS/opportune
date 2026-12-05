@@ -63,13 +63,12 @@ pub(crate) struct Applicable<'a> {
     /// Every applicable rest rule, its ID, and its position in request order.
     /// Rest rules are not combined: each is evaluated independently.
     pub(crate) rests: Vec<(&'a str, usize, &'a Rest)>,
-    /// Every applicable cap, in request order, with the rule's ID and that
-    /// rule's position in request order. A cap applies only when its `when` and
-    /// its `count` both match the part's tags, so a cap measuring something other
-    /// than this booking is not here at all. Two caps may share an ID when their
-    /// `who` selectors select disjoint participants, so the position is what
-    /// identifies a cap rule.
-    pub(crate) caps: Vec<(&'a str, usize, &'a Cap)>,
+    /// Every applicable cap, with the rule's position in request order. A cap
+    /// applies only when its `when` and its `count` both match the part's tags, so
+    /// a cap measuring something other than this booking is not here at all. Two
+    /// caps may share an ID when their `who` selectors select disjoint
+    /// participants, so the position is what identifies a cap rule.
+    pub(crate) caps: Vec<(usize, &'a Cap)>,
 }
 
 /// One applicable `lead_time.max`, with the rule that supplied it and where the
@@ -220,7 +219,7 @@ fn push_applicable<'a>(applicable: &mut Applicable<'a>, position: usize, rule: &
             applicable.rests.push((id, position, rest));
         }
         RuleKind::Cap(cap) => {
-            applicable.caps.push((id, position, cap));
+            applicable.caps.push((position, cap));
         }
     }
 }
@@ -804,12 +803,12 @@ mod tests {
             host("ana", Role::Host, &[]),
             &[tag("interview/front-end")],
         );
-        let ids: Vec<(&str, usize)> = applicable
+        let positions: Vec<usize> = applicable
             .caps
             .iter()
-            .map(|(id, position, _)| (*id, *position))
+            .map(|(position, _)| *position)
             .collect();
-        assert_eq!(ids, [("interviews", 0), ("front-end", 3)]);
+        assert_eq!(positions, [0, 3]);
         // A booking no cap counts gets none of them.
         assert_eq!(
             select(&rules, host("ana", Role::Host, &[]), &[tag("sales/demo")])

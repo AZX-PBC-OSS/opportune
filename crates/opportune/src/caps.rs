@@ -559,7 +559,7 @@ pub(crate) fn populate_caps<'a>(
     // disjoint participants, so the ID is not what identifies a cap.
     let mut covered: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, settings) in participants.iter().enumerate() {
-        for (_, position, _) in &settings.rules.caps {
+        for (position, _) in &settings.rules.caps {
             covered.entry(*position).or_default().push(index);
         }
     }

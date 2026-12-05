@@ -36,8 +36,14 @@ const VERSION_PREFIX: &str = "v1:";
 /// The RFC 4648 §5 alphabet, unpadded.
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
+/// The most bytes a token of `max_cursor_len` symbols can decode to, sized to
+/// whole 4-symbol quanta so every length up to the ceiling fits the buffer.
+const fn max_payload_len(max_cursor_len: usize) -> usize {
+    max_cursor_len.div_ceil(4) * 3
+}
+
 /// The most bytes a token at [`MAX_CURSOR_LEN`] can decode to.
-const MAX_PAYLOAD_LEN: usize = MAX_CURSOR_LEN / 4 * 3;
+const MAX_PAYLOAD_LEN: usize = max_payload_len(MAX_CURSOR_LEN);
 
 /// Encodes `from` as the cursor a search resumes from.
 #[must_use]
@@ -222,7 +228,7 @@ impl core::fmt::Display for CursorError {
 
 #[cfg(test)]
 mod tests {
-    use super::{CursorError, MAX_CURSOR_LEN, decode, encode, encode_payload};
+    use super::{CursorError, MAX_CURSOR_LEN, decode, encode, encode_payload, max_payload_len};
     use crate::time::Instant;
 
     /// Instants on both edges of the supported range and round numbers inside it,
@@ -319,6 +325,44 @@ mod tests {
         assert_eq!(
             decode(&"A".repeat(MAX_CURSOR_LEN)),
             Err(CursorError::UnknownVersion)
+        );
+    }
+
+    /// The bytes `decode` writes for a token of `symbols` symbols before any
+    /// trailing-bit check can cut it short: three per whole quantum, plus one
+    /// for a two-symbol tail and two for a three-symbol one.
+    const fn decoded_writes(symbols: usize) -> usize {
+        (symbols / 4) * 3 + (symbols % 4).saturating_sub(1)
+    }
+
+    #[test]
+    fn the_decode_buffer_fits_every_token_length_the_ceiling_allows() {
+        // Every residue mod 4 around and at the ceiling: the buffer must hold
+        // what a token of that length writes, including the tails a naive
+        // `len / 4 * 3` bound drops.
+        for symbols in 0..=MAX_CURSOR_LEN + 3 {
+            assert!(
+                max_payload_len(symbols) >= decoded_writes(symbols),
+                "a {symbols}-symbol token writes {} bytes but the bound is {}",
+                decoded_writes(symbols),
+                max_payload_len(symbols)
+            );
+        }
+        assert_eq!(max_payload_len(MAX_CURSOR_LEN), 48);
+    }
+
+    #[test]
+    fn decoding_never_writes_past_the_buffer_across_the_ceiling() {
+        // All-zero symbols keep the writes flowing through every residue: each
+        // length up to the ceiling is decoded without panicking, and one past
+        // it is rejected by the length guard instead.
+        for symbols in MAX_CURSOR_LEN - 3..=MAX_CURSOR_LEN {
+            let result = decode(&"A".repeat(symbols));
+            assert_ne!(result, Err(CursorError::TooLong), "{symbols} symbols");
+        }
+        assert_eq!(
+            decode(&"A".repeat(MAX_CURSOR_LEN + 1)),
+            Err(CursorError::TooLong)
         );
     }
 }

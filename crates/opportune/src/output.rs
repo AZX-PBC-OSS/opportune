@@ -23,9 +23,10 @@ use crate::time::{Date, Instant};
 /// the versions the answer came from.
 ///
 /// `cursor_from` is the resume point validation decoded from `request.cursor`.
-/// The window-wide answer — the candidate starts, the date counts, the warnings
-/// and the exclusions — is computed over the whole search window on every page,
-/// so only the offers, truncation flag and next cursor depend on where the page starts.
+/// The window-wide answer — the date counts, the warnings and the exclusions
+/// across every candidate start in the search window — is computed over the
+/// whole window on every page, so only the offers, truncation flag and next
+/// cursor depend on where the page starts.
 pub(crate) fn response(
     engine: &Engine,
     request: &crate::model::Request,
@@ -65,9 +66,11 @@ pub(crate) fn response(
         start_eligibility(settings, *start, &own, &mut eligible, &mut failed);
         let short = any_term_short(settings, &eligible);
         let attendee_blocked = settings.attendees.iter().any(|index| !eligible[*index]);
-        // Starts before the resume point are already answered: they still count
-        // toward the window's date counts, but they are neither offered nor
-        // counted as excluded.
+        // Pre-cursor starts are already answered, but the answer is window-wide:
+        // they take the same branches as every other start, so a fillable one no
+        // attendee blocks counts toward the date counts and is simply not offered
+        // again, and any other is reported in `excluded`. The cursor check must
+        // therefore not run before the exclusion branch below.
         let before_cursor = cursor_from.is_some_and(|from| *start < from);
         // Whether the offer list is already full, so this start can only add to
         // the date counts and to the explanation.

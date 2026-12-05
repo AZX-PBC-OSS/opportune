@@ -360,8 +360,8 @@ an explicit participant ID set and those sets are disjoint:
 
 `validate` (and therefore `find_availability`) reports `rule_id_duplicate` at
 `/rules/{position}/id` for an overlap. A scoped collision names the shared rule
-ID and an overlapping participant in the message, so `rule_id_duplicate` on
-`/rules/2/id` says which two rules meet rather than only that the ID is taken.
+ID and a participant both explicit bounds include, so `rule_id_duplicate` on
+`/rules/2/id` says why the ID is already taken rather than only that it is.
 When the scopes are disjoint, each rule is evaluated only against its own
 participants, and a reason cites the unprefixed `rule.id` beside
 `Reason.participant`, so `hours` can name Alice's window on one offer and Bob's on
