@@ -163,14 +163,17 @@ def public_response(response: Response | Mapping[str, object]) -> PublicResponse
     :raises OpportuneError: with code ``invalid_argument`` when ``response`` is not
         a ``Response`` or a valid response mapping.
     """
-    if isinstance(response, Mapping):
-        next_cursor = response.get("next_cursor")
-        if next_cursor is not None and not isinstance(next_cursor, str):
-            raise rejection(
-                "invalid_argument",
-                "`response` is not a Response the engine returns "
-                f"(`next_cursor`: expected text, got {type(next_cursor).__name__})",
-            )
+    next_cursor = (
+        response.get("next_cursor")
+        if isinstance(response, Mapping)
+        else getattr(response, "next_cursor", None)
+    )
+    if next_cursor is not None and not isinstance(next_cursor, str):
+        raise rejection(
+            "invalid_argument",
+            "`response` is not a Response the engine returns "
+            f"(`next_cursor`: expected text, got {type(next_cursor).__name__})",
+        )
     validated = _as_document(response, Response, "response")
     return PublicResponse(
         dates=validated.dates,

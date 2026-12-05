@@ -25,7 +25,7 @@ use crate::time::{Date, Instant};
 /// `cursor_from` is the resume point validation decoded from `request.cursor`.
 /// The window-wide answer — the candidate starts, the date counts, the warnings
 /// and the exclusions — is computed over the whole search window on every page,
-/// so only the offers and the next cursor depend on where the page starts.
+/// so only the offers, truncation flag and next cursor depend on where the page starts.
 pub(crate) fn response(
     engine: &Engine,
     request: &crate::model::Request,

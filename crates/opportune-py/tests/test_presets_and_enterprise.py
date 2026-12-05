@@ -1769,6 +1769,23 @@ def test_a_stored_answer_whose_cursor_is_not_text_is_refused(malformed: object) 
     assert "next_cursor" in raised.value.message
 
 
+def test_a_model_built_without_validation_whose_cursor_is_not_text_is_refused() -> None:
+    """A model constructed from stored data gets the same rejection as a mapping.
+
+    ``model_copy`` deliberately skips Pydantic validation, so a migration can
+    produce a ``Response`` whose cursor is not text. The public projection must not
+    leak the raw ``ValidationError`` its own model would raise for that document.
+    """
+    page = Engine().find_availability(_four_slot_request().model_copy(update={"limit": 2}))
+    stored = page.model_copy(update={"next_cursor": 7})
+
+    with pytest.raises(OpportuneError) as raised:
+        public_response(stored)
+
+    assert raised.value.code == "invalid_argument"
+    assert "next_cursor" in raised.value.message
+
+
 def test_an_invalid_cursor_is_rejected_at_its_field_wherever_it_is_sent() -> None:
     """A cursor the engine cannot read is the request's finding, at ``/cursor``.
 
