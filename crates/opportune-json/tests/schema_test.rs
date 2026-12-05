@@ -416,7 +416,7 @@ fn the_window_rule_is_one_definition_the_union_points_at() {
 }
 
 /// Every field the specification defaults states that a document may write `null`
-/// for it, because that is what the deserialisers read: `wire.rs`'s `# Nulls` says
+/// for it, because that is what the deserialisers read: `src/wire/mod.rs`'s `# Nulls` says
 /// an explicit `null` is the same document as an omission, and every field that
 /// defaults carries the helper implementing that beside the field's own shape. The
 /// same holds for the fields that are `Option`s rather than defaulted, whose serde

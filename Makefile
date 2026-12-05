@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := check
 
-.PHONY: check install dev lint check-version test test-rust test-py test-matrix wasm test-wasm test-wasm-workerd test-wasm-web wasm-size wheel deny docs docs-serve check-docs determinism stress codegen check-codegen codegen-ts check-codegen-ts check-docs-snippets test-docs-snippets-py test-docs-snippets-ts
+.PHONY: check install dev lint check-version rust-toolchain test test-rust test-py test-matrix wasm test-wasm test-wasm-workerd test-wasm-web wasm-size wheel deny docs docs-serve check-docs determinism stress codegen check-codegen codegen-ts check-codegen-ts check-docs-snippets test-docs-snippets-py test-docs-snippets-ts
 
 # sccache pays off across repeated clean builds and worktrees, where rust-cache's
 # per-checkout target directory cannot help. A local size cap keeps the cache
@@ -12,6 +12,10 @@ SCCACHE_CACHE_SIZE ?= 5G
 export SCCACHE_CACHE_SIZE
 endif
 
+# Single parser for `rust-toolchain.toml`'s channel pin, shared by `RUSTUP_TOOLCHAIN`,
+# `rust-toolchain`, and `check-version` so every local and CI caller reads the file one way.
+RUST_TOOLCHAIN_CHANNEL_CMD := sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml
+
 # uv builds the extension from an sdist unpacked in a cache directory outside the
 # repository, where rust-toolchain.toml does not reach and rustup falls back to the
 # developer's default toolchain. A default older than the MSRV then fails install, dev and
@@ -19,10 +23,22 @@ endif
 # inside the repository, where the pin does apply — keep passing. Export the pin so every
 # target compiles with the same toolchain; ?= leaves it overridable from the environment,
 # and a cargo that is not a rustup shim simply ignores the variable.
-RUSTUP_TOOLCHAIN ?= $(shell sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+RUSTUP_TOOLCHAIN ?= $(shell $(RUST_TOOLCHAIN_CHANNEL_CMD))
 ifneq ($(RUSTUP_TOOLCHAIN),)
 export RUSTUP_TOOLCHAIN
 endif
+
+# Prints the pinned Rust toolchain channel from `rust-toolchain.toml` and fails closed
+# when the pin is missing or empty. Workflows call `make -s rust-toolchain` instead of
+# re-implementing the parser.
+rust-toolchain:
+	@set -eu; \
+	channel="$$($(RUST_TOOLCHAIN_CHANNEL_CMD))"; \
+	if [ -z "$$channel" ]; then \
+		echo "rust-toolchain: rust-toolchain.toml declares no channel" >&2; \
+		exit 1; \
+	fi; \
+	printf '%s\n' "$$channel"
 
 # The cargo commands run from the repository root, where the virtual workspace and
 # Cargo.lock live. The uv commands name crates/opportune-py, where the Python
@@ -157,15 +173,16 @@ wheel:
 	uv build --project crates/opportune-py --out-dir dist
 
 deny:
-	# --all-features matches CI's cargo-deny-action, which resolves the graph that way:
-	# a licence reachable only through a feature the default build leaves off is still
-	# in the tree an adopter compiling it in gets, so it is checked here too.
-	cargo deny --all-features check
+	# --all-features resolves optional-feature crates too: a licence reachable only through
+	# a feature the default build leaves off still reaches any adopter who enables it.
+	# --locked enforces the same committed-lockfile discipline as every other cargo gate.
+	cargo deny --all-features --locked check
 	# Minimal allow-list: the licence check repeated with default features off and a
 	# reduced list. The Windows zone mapping is the one dependency only a default
 	# feature reaches, so this proves a strict adopter compiling it out never
-	# inherits its Unicode-DFS-2016 licence.
-	cargo deny --config deny.minimal.toml check licenses
+	# inherits its Unicode-DFS-2016 licence. Passing --no-default-features explicitly
+	# keeps CLI invocations (`check` and `list`) aligned with deny.minimal.toml's [graph].
+	cargo deny --no-default-features --locked --config deny.minimal.toml check licenses
 
 # The docs group is non-default, so the sync is part of the target: same exact
 # --locked discipline as `install`. --no-default-groups and --no-install-project keep a
@@ -319,7 +336,7 @@ TS_BANNER := /* Generated from opportune JSON Schema — do not edit by hand; ru
 # publish.yml's publish-npm — the job holding `id-token: write`, which reaches
 # npm ci only through this target — from ever executing a dependency install
 # script.
-$(JSON2TS): $(JS)/package-lock.json
+$(JSON2TS): $(JS)/package.json $(JS)/package-lock.json
 	npm --prefix $(JS) ci --silent --ignore-scripts
 	touch $@
 
@@ -336,7 +353,8 @@ $(JSON2TS): $(JS)/package-lock.json
 # deliberate bump moves the two together and a drifted pin fails here instead of
 # compiling everything with a compiler nobody declared.
 check-version:
-	@workspace="$$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"; \
+	@set -eu; \
+	workspace="$$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"; \
 	file="$$(python3 -c 'print(open("version.txt").read().strip())')"; \
 	npm="$$(python3 -c 'import json; print(json.load(open("$(JS)/package.json"))["version"])')"; \
 	npm_lock="$$(python3 -c 'import json; print(json.load(open("$(JS)/package-lock.json"))["version"])')"; \
@@ -344,10 +362,14 @@ check-version:
 	constants="$$(python3 -c 'import re; m = re.search(r"export const VERSION: string = \"([^\"]+)\"", open("$(JS)/src/constants.ts").read()); print(m.group(1) if m else "")')"; \
 	manifest="$$(python3 -c 'import json; print(json.load(open(".release-please-manifest.json"))["."])')"; \
 	msrv="$$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["rust-version"])')"; \
-	channel="$$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"; \
-	if [ "$$workspace" != "$$file" ] || [ "$$workspace" != "$$npm" ] || [ "$$workspace" != "$$npm_lock" ] || [ "$$workspace" != "$$npm_lock_root" ] || [ "$$workspace" != "$$constants" ] || [ "$$workspace" != "$$manifest" ]; then \
+	channel="$$($(RUST_TOOLCHAIN_CHANNEL_CMD))"; \
+	if [ -z "$$workspace" ] || [ "$$workspace" != "$$file" ] || [ "$$workspace" != "$$npm" ] || [ "$$workspace" != "$$npm_lock" ] || [ "$$workspace" != "$$npm_lock_root" ] || [ "$$workspace" != "$$constants" ] || [ "$$workspace" != "$$manifest" ]; then \
 		echo "version drift: Cargo.toml=$$workspace version.txt=$$file npm=$$npm npm-lock=$$npm_lock npm-lock-root=$$npm_lock_root constants.ts=$$constants .release-please-manifest.json=$$manifest"; \
 		echo "release-please's extra-files entry is what keeps them equal; fix all six together"; \
+		exit 1; \
+	fi; \
+	if [ -z "$$msrv" ] || [ -z "$$channel" ]; then \
+		echo "toolchain drift: rust-toolchain.toml channel ($$channel) or Cargo.toml rust-version ($$msrv) is empty"; \
 		exit 1; \
 	fi; \
 	case "$$channel" in \
@@ -446,12 +468,21 @@ WORKERD := crates/opportune-wasm/integration/workerd
 WORKERD_TARBALL ?=
 
 test-wasm-workerd: $(if $(WORKERD_TARBALL),,wasm)
-	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	tarball='$(WORKERD_TARBALL)'; \
 	npm --prefix $(WORKERD) ci --silent --ignore-scripts; \
 	if [ -z "$$tarball" ]; then \
 		(cd $(JS) && npm pack --pack-destination "$$dir" --ignore-scripts --silent); \
-		tarball=$$(ls "$$dir"/*.tgz); \
+		count=0; \
+		for f in "$$dir"/*.tgz; do \
+			[ -f "$$f" ] || continue; \
+			tarball="$$f"; \
+			count=$$((count + 1)); \
+		done; \
+		if [ "$$count" -ne 1 ]; then \
+			echo "test-wasm-workerd: expected 1 packed tarball in $$dir, found $$count"; \
+			exit 1; \
+		fi; \
 	fi; \
 	npm install --prefix $(WORKERD) --no-save --ignore-scripts --offline \
 		--no-audit --no-fund --silent "$$tarball"; \
@@ -470,12 +501,21 @@ WEB_PLAYWRIGHT_BROWSERS := $(strip $(subst $(comma), ,$(OPPORTUNE_WEB_BROWSERS))
 WEB_PLAYWRIGHT_BROWSERS := $(if $(WEB_PLAYWRIGHT_BROWSERS),$(WEB_PLAYWRIGHT_BROWSERS),$(WEB_BROWSERS))
 
 test-wasm-web: $(if $(WEB_TARBALL),,wasm)
-	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	@set -eu; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
 	tarball='$(WEB_TARBALL)'; \
 	npm --prefix $(WEB) ci --silent --ignore-scripts; \
 	if [ -z "$$tarball" ]; then \
 		(cd $(JS) && npm pack --pack-destination "$$dir" --ignore-scripts --silent); \
-		tarball=$$(ls "$$dir"/*.tgz); \
+		count=0; \
+		for f in "$$dir"/*.tgz; do \
+			[ -f "$$f" ] || continue; \
+			tarball="$$f"; \
+			count=$$((count + 1)); \
+		done; \
+		if [ "$$count" -ne 1 ]; then \
+			echo "test-wasm-web: expected 1 packed tarball in $$dir, found $$count"; \
+			exit 1; \
+		fi; \
 	fi; \
 	npm install --prefix $(WEB) --no-save --ignore-scripts --offline \
 		--no-audit --no-fund --silent "$$tarball"; \

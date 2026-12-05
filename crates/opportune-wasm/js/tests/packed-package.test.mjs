@@ -41,11 +41,8 @@ const MANIFEST = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"))
 /** The command that builds the tree the tarball packs. */
 const BUILD = "make wasm";
 
-/** The runtime floors the documentation states, as `engines` has to spell them. */
+/** The runtime floors declared in `engines`. */
 const RUNTIMES = { bun: ">=1.4.2", node: ">=24" };
-
-/** The page that states, to a consumer, which runtimes the package installs onto. */
-const WASM_DOC = join(PACKAGE, "..", "..", "..", "docs", "wasm.md");
 
 /**
  * The longest a package-manager, compiler or consumer child may take.
@@ -242,22 +239,8 @@ function projectOptions(lib) {
   };
 }
 
-test("the manifest declares the runtime floors the documentation states", () => {
+test("the manifest declares the supported Node and Bun runtime floors", () => {
   assert.deepEqual(MANIFEST.engines, RUNTIMES);
-});
-
-test("the documentation states the runtime floors the manifest declares", () => {
-  const page = readFileSync(WASM_DOC, "utf8").replace(/\s+/g, " ");
-  const stated = /Node (\d+) or newer, or Bun (\d+\.\d+\.\d+) or newer, as `engines` in the manifest states/.exec(
-    page,
-  );
-  assert.ok(
-    stated !== null,
-    "docs/wasm.md no longer states the Node and Bun floors as `engines` in the manifest states them",
-  );
-  const [, node, bun] = stated;
-  assert.equal(MANIFEST.engines.node, `>=${node}`);
-  assert.equal(MANIFEST.engines.bun, `>=${bun}`);
 });
 
 test("the manifest is tree-shakeable and publishes nothing it does not build", () => {

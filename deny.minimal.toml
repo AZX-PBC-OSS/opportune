@@ -1,10 +1,11 @@
 # The minimal-build allow-list, used by `make deny`'s second check and CI as
-# `cargo deny --config deny.minimal.toml check licenses` (`--config` is a global flag and
-# must precede the subcommand). It re-checks the licence policy with default features
-# off, where the Windows zone mapping behind `opportune-adapters`' `windows-zones` — the
-# one dependency only a default feature reaches, and the one whose Unicode-DFS-2016
-# licence sits beyond the standard Rust ecosystem's — is out of the graph, so a strict
-# adopter compiling that feature out never inherits a licence the default graph hides.
+# `cargo deny --no-default-features --locked --config deny.minimal.toml check licenses`
+# (`--config` is a global flag and must precede the subcommand). It re-checks the licence
+# policy with default features off, where the Windows zone mapping behind
+# `opportune-adapters`' `windows-zones` — the one dependency only a default feature
+# reaches, and the one whose Unicode-DFS-2016 licence sits beyond the standard Rust
+# ecosystem's — is out of the graph, so a strict adopter compiling that feature out never
+# inherits a licence the default graph hides.
 #
 # It is not a whole-workspace minimal build: `opportune`'s `bundled-tzdb` stays on
 # here, because every binding depends on the core with its defaults and cargo unifies

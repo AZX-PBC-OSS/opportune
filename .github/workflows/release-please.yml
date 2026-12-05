@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  # Back-to-back merges to main otherwise race on the same release-please branch and PR.
+  # Serialise rather than cancel so an in-flight release tag or lockfile push finishes cleanly.
+  group: release-please
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -55,9 +61,19 @@ jobs:
           # The token that created the PR is the only one that can push to its branch.
           token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
 
-      - name: Install Rust
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
         if: ${{ steps.release.outputs.prs_created == 'true' }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Install uv
         if: ${{ steps.release.outputs.prs_created == 'true' }}

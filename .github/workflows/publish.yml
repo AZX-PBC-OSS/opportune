@@ -30,14 +30,14 @@ jobs:
             exit 1
           fi
           version="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
-          # The same gate `make lint` and ci.yml's lint job run: 5-way parity across
-          # Cargo.toml, version.txt, the npm package's manifest, its TypeScript
-          # `VERSION` constant and release-please's own manifest, plus
+          # The same gate `make lint` and ci.yml's lint job run (`make check-version`):
+          # version parity across Cargo.toml, version.txt, the npm package's manifest,
+          # both version fields in its lockfile, its TypeScript `VERSION` constant, and
+          # release-please's own manifest, plus toolchain parity checking
           # rust-toolchain.toml's channel against the declared MSRV. release-please's
-          # `extra-files` entries are what keep the version files together; a hand
-          # edit of any one of them — or a toolchain pin left
-          # behind by an MSRV bump — fails this tag instead of publishing a version
-          # the release PR did not declare.
+          # `extra-files` entries keep the version files together; a hand edit of any
+          # one of them — or a toolchain pin left behind by an MSRV bump — fails this
+          # tag instead of publishing a version the release PR did not declare.
           make check-version
           printf 'tag %s, workspace version %s\n' "${GITHUB_REF_NAME}" "${version}"
           test "v${version}" = "${GITHUB_REF_NAME}"
@@ -71,25 +71,30 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Install cargo-nextest
+      - name: Install cargo-nextest and cargo-deny
+        # Native cargo-deny binary over the host toolchain rather than the Docker action,
+        # avoiding two ephemeral musl toolchain downloads per release run.
         uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          tool: nextest
+          tool: nextest, cargo-deny
 
-      - name: Cargo deny (default-build allow-list)
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
-
-      - name: Cargo deny (minimal-build allow-list)
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
-        with:
-          arguments: --config deny.minimal.toml
-          command-arguments: licenses
+      - name: Cargo deny (default and minimal allow-lists)
+        run: make deny
 
       - name: Cargo nextest
         run: cargo nextest run --locked --all-features
@@ -235,8 +240,17 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Install wasm-pack
         # The same pin ci.yml's wasm lane carries, for the same reason: this tool's
@@ -421,8 +435,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Authenticate with crates.io
         id: auth

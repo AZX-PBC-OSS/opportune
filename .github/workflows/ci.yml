@@ -67,6 +67,14 @@ jobs:
             }
           done
 
+      - name: Lint GitHub Actions workflows
+        # Validates workflow YAML and embedded shell steps (via shellcheck) on every push
+        # and PR. `pyflakes: false` avoids an unpinned pipx install: no step uses `shell: python`.
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          version: "1.7.12"
+          pyflakes: false
+
       # pyo3's build script queries an interpreter even for abi3 builds.
       - name: Install Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -81,9 +89,17 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           components: rustfmt, clippy
 
       - name: Cache cargo
@@ -119,17 +135,17 @@ jobs:
       - name: Cargo doc
         run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --locked
 
-      - name: Cargo deny (default-build allow-list)
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
-
-      - name: Cargo deny (minimal-build allow-list)
-        # deny.minimal.toml re-checks the licence policy with default features off, so a
-        # dependency only reachable through a default feature cannot smuggle a licence the
-        # strict-adopter build would carry.
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+      - name: Install cargo-deny
+        # Native binary over the host toolchain rather than the Docker action, which
+        # otherwise downloads the pinned musl toolchain from scratch twice per run.
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          arguments: --config deny.minimal.toml
-          command-arguments: licenses
+          tool: cargo-deny
+
+      - name: Cargo deny (default and minimal allow-lists)
+        # Runs both the --all-features --locked check (deny.toml) and the
+        # --no-default-features --locked licence check (deny.minimal.toml) via `make deny`.
+        run: make deny
 
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -200,8 +216,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -331,8 +356,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -394,17 +428,11 @@ jobs:
         # uv builds the extension from an sdist unpacked in its cache, outside the
         # checkout, where rust-toolchain.toml does not reach and rustup falls back to
         # the runner's default toolchain — the ambient drift the Makefile exports the
-        # same pin against for local `make dev` and `make wheel`. Deriving the value
-        # the same way keeps this job's compile on the channel rust-toolchain.toml
-        # names; the empty check turns a deleted or malformed pin into a red job
-        # instead of a silent fallback.
+        # same pin against for local `make dev` and `make wheel`. `make -s rust-toolchain`
+        # fails closed if the pin is missing or empty instead of falling back silently.
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "RUSTUP_TOOLCHAIN=${channel}" >> "${GITHUB_ENV}"
 
       - name: Build the extension and sync the test environment
@@ -415,7 +443,19 @@ jobs:
         # earlier commit and report it green. The flag makes uv build the package from this
         # checkout on every run, and the restored cache keeps that build incremental.
         # `make dev` carries the same flag for the same reason.
-        run: uv sync --locked --reinstall-package opportune --python ${{ matrix.python }} --project crates/opportune-py
+        env:
+          MATRIX_PYTHON: ${{ matrix.python }}
+        run: uv sync --locked --reinstall-package opportune --python "${MATRIX_PYTHON}" --project crates/opportune-py
+
+      - name: Assert the synced Python interpreter matches the matrix
+        # `uv run --no-sync` executes whatever interpreter is already in `.venv` without
+        # re-validating it against `--python`, so verify that the synced environment
+        # actually uses this matrix leg's major.minor version before running tests.
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync --project crates/opportune-py python -c 'import os, sys; actual = f"{sys.version_info.major}.{sys.version_info.minor}"; expected = os.environ["EXPECTED_PYTHON"]; assert actual == expected, f"expected Python {expected}, got {sys.version}"'
 
       - name: Pytest
         run: uv run --no-sync --project crates/opportune-py pytest crates/opportune-py/tests
@@ -423,16 +463,22 @@ jobs:
       - name: Install Node
         # Pyright's Python wrapper runs its language server on Node and prefers a `node`
         # already on PATH, so pin Node 26 here just like the `lint` job before running
-        # `make test-docs-snippets-py`.
+        # the documented Python snippets.
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26"
 
       - name: Check the documented Python snippets
         # Pyright strict over every classified `python` fence, then each whole program
-        # executed against the extension this job just built. `make test-py` runs the
-        # same lane locally; the negative tests beside it prove a stale snippet fails.
-        run: make test-docs-snippets-py
+        # executed inside this matrix interpreter's already-synced venv against the
+        # extension built above. `--no-sync` preserves `.venv` instead of replacing it
+        # with `.python-version` (3.14) and a cached wheel.
+        env:
+          EXPECTED_PYTHON: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          uv run --no-sync --project crates/opportune-py python -c 'import os, sys; actual = f"{sys.version_info.major}.{sys.version_info.minor}"; expected = os.environ["EXPECTED_PYTHON"]; assert actual == expected, f"expected Python {expected}, got {sys.version}"'
+          uv run --no-sync --project crates/opportune-py python crates/opportune-py/bin/doc_snippets.py --python
 
   test-wasm:
     # The npm package's own suite over the module it ships: every committed golden
@@ -461,8 +507,17 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Read the pinned Rust toolchain
+        id: rust-toolchain
+        run: |
+          set -euo pipefail
+          channel="$(make -s rust-toolchain)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -579,7 +634,13 @@ jobs:
         # --ignore-scripts`, installs this tarball over it with the same flag, and runs
         # Vitest with Cloudflare's Workers plugin (`@cloudflare/vitest-plugin`). No Rust
         # toolchain and no `wasm-pack`: the tarball is the build.
-        run: make test-wasm-workerd WORKERD_TARBALL="$(ls "${RUNNER_TEMP}"/opportune-*.tgz)"
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=("${RUNNER_TEMP}"/opportune-*.tgz)
+          printf 'tarballs: %d\n' "${#tarballs[@]}"
+          test "${#tarballs[@]}" -eq 1
+          make test-wasm-workerd WORKERD_TARBALL="${tarballs[0]}"
 
   test-wasm-web:
     # Browsers and generic Web Workers are the runtimes `test-wasm` cannot execute:
@@ -614,7 +675,13 @@ jobs:
         # runner) and runs Vitest Browser Mode across Chromium, Firefox, and WebKit
         # (including a real module Web Worker). The install lives in the target alone:
         # a step here would install the same harness and browsers a second time.
-        run: make test-wasm-web WEB_TARBALL="$(ls "${RUNNER_TEMP}"/opportune-*.tgz)"
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tarballs=("${RUNNER_TEMP}"/opportune-*.tgz)
+          printf 'tarballs: %d\n' "${#tarballs[@]}"
+          test "${#tarballs[@]}" -eq 1
+          make test-wasm-web WEB_TARBALL="${tarballs[0]}"
 
   package:
     runs-on: ubuntu-latest
@@ -637,11 +704,7 @@ jobs:
       - name: Export the pinned Rust toolchain
         run: |
           set -euo pipefail
-          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
-          if [ -z "${channel}" ]; then
-            echo "::error::rust-toolchain.toml declares no channel"
-            exit 1
-          fi
+          channel="$(make -s rust-toolchain)"
           echo "RUSTUP_TOOLCHAIN=${channel}" >> "${GITHUB_ENV}"
 
       - name: Build sdist and wheel
@@ -652,10 +715,14 @@ jobs:
         # abi3-py312 pyo3 feature; a wheel tagged for one interpreter means that
         # feature was lost.
         run: |
-          wheel="$(ls dist/*.whl)"
-          case "${wheel}" in
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          printf 'wheels: %d\n' "${#wheels[@]}"
+          test "${#wheels[@]}" -eq 1
+          case "${wheels[0]}" in
             *-cp312-abi3-*) ;;
-            *) echo "::error::${wheel} is not a cp312-abi3 wheel"; exit 1 ;;
+            *) echo "::error::${wheels[0]} is not a cp312-abi3 wheel"; exit 1 ;;
           esac
 
       - name: Assert both distributions ship the root licence copies
@@ -665,10 +732,16 @@ jobs:
         # thing that puts either copy there.
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          sdists=(dist/*.tar.gz)
+          printf 'wheels: %d, sdists: %d\n' "${#wheels[@]}" "${#sdists[@]}"
+          test "${#wheels[@]}" -eq 1
+          test "${#sdists[@]}" -eq 1
           rm -rf /tmp/dist-licences
           mkdir -p /tmp/dist-licences/wheel /tmp/dist-licences/sdist
-          python3 -m zipfile -e "$(ls dist/*.whl)" /tmp/dist-licences/wheel
-          tar -xzf "$(ls dist/*.tar.gz)" -C /tmp/dist-licences/sdist
+          python3 -m zipfile -e "${wheels[0]}" /tmp/dist-licences/wheel
+          tar -xzf "${sdists[0]}" -C /tmp/dist-licences/sdist
           wheel_licences="$(find /tmp/dist-licences/wheel -type d -name licenses -print -quit)"
           sdist_root="$(find /tmp/dist-licences/sdist -mindepth 1 -maxdepth 1 -type d -print -quit)"
           for file in LICENSE-MIT LICENSE-APACHE; do
@@ -730,7 +803,7 @@ jobs:
           echo "msrv=${msrv}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.msrv.outputs.msrv }}
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ steps.msrv.outputs.msrv }}
 
