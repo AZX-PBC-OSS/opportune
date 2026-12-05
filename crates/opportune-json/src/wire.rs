@@ -149,6 +149,13 @@ pub struct WireRequest {
     /// Whether to report why candidate starts were not offered.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub explain: Option<WireExplain>,
+    /// The opaque cursor a previous answer's `next_cursor` returned, or absent to
+    /// start at the beginning of the search.
+    ///
+    /// A cursor continues the same search rather than narrowing it: the answer
+    /// keeps reporting the whole search window's dates, warnings and exclusions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
 }
 
 /// How much exclusion detail a search returns.
@@ -1218,6 +1225,10 @@ pub struct WireResponse {
     pub dates: Vec<WireDateCount>,
     /// Whether the offer limit cut the list short.
     pub truncated: bool,
+    /// The cursor that resumes the search after this page, or absent when the list
+    /// is whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
     /// The candidate starts that were not offered.
     pub excluded: Vec<WireExcluded>,
     /// Whether the explanation limit cut the exclusion list short.

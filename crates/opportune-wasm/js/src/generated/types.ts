@@ -1279,6 +1279,14 @@ export interface Request {
     [k: string]: CalendarSpec;
   } | null;
   /**
+   * The opaque cursor a previous answer's `next_cursor` returned, or absent to
+   * start at the beginning of the search.
+   *
+   * A cursor continues the same search rather than narrowing it: the answer
+   * keeps reporting the whole search window's dates, warnings and exclusions.
+   */
+  cursor?: string | null;
+  /**
    * The caller's event keys for the events it is moving, which the engine
    * ignores wherever an existing event would otherwise block time, trigger
    * `rest` activity or count toward a cap.
@@ -1407,6 +1415,11 @@ export interface Response {
    * The versions the answer was produced from.
    */
   meta: Meta;
+  /**
+   * The cursor that resumes the search after this page, or absent when the list
+   * is whole.
+   */
+  next_cursor?: string | null;
   /**
    * The bookable times, in start order.
    */

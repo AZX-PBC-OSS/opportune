@@ -1411,6 +1411,13 @@
           "default": {},
           "description": "Named working calendars, by name."
         },
+        "cursor": {
+          "description": "The opaque cursor a previous answer's `next_cursor` returned, or absent to\nstart at the beginning of the search.\n\nA cursor continues the same search rather than narrowing it: the answer\nkeeps reporting the whole search window's dates, warnings and exclusions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "exclude_event_keys": {
           "anyOf": [
             {
@@ -1616,6 +1623,13 @@
         "meta": {
           "$ref": "#/$defs/Meta",
           "description": "The versions the answer was produced from."
+        },
+        "next_cursor": {
+          "description": "The cursor that resumes the search after this page, or absent when the list\nis whole.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "offers": {
           "description": "The bookable times, in start order.",

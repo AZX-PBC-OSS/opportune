@@ -548,8 +548,9 @@ fn a_valid_cursor_passes_validation() {
         free_participant("host", "UTC"),
         Vec::new(),
     );
-    let mut with_cursor = request.clone();
-    with_cursor.cursor = Some(cursor_at(minutes(30)));
+    let cursor = cursor_at(minutes(30));
+    let with_cursor = request.with_cursor(cursor.clone());
+    assert_eq!(with_cursor.cursor, Some(cursor));
     assert!(engine().validate(&with_cursor).is_valid());
 }
 

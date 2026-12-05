@@ -18,8 +18,9 @@
  * ```
  *
  * Every field the projection keeps is one a visitor acts on — the offers, the dates
- * they fall on, whether the list was cut short, and the booking's validity — so a
- * visitor reads the same document shape an operator does, minus what is not theirs.
+ * they fall on, whether the list was cut short, the cursor that resumes it, and the
+ * booking's validity — so a visitor reads the same document shape an operator does,
+ * minus what is not theirs.
  * The Python package's `public_response`/`public_slot_check` draw the same line, so a
  * service that serves both surfaces answers the same document.
  *
@@ -65,6 +66,11 @@ export interface PublicResponse {
   dates: DateCount[];
   /** The versions the answer was produced from. */
   meta: Meta;
+  /**
+   * The cursor that resumes the search after this page, or absent when the visitor has
+   * the whole list.
+   */
+  next_cursor?: string;
   /** The bookable times, in start order. */
   offers: PublicOffer[];
   /**
@@ -89,7 +95,9 @@ export interface PublicSlotCheck {
  *
  * The warnings the request produced, the excluded starts and their reasons, and each
  * offer's eligible and assigned hosts are the operator's view of who and what shaped
- * the answer; a public booking link serves the offers themselves.
+ * the answer; a public booking link serves the offers themselves. The cursor that
+ * resumes a cut-short list is the visitor's own: without it a visitor who wants more
+ * times than one page holds has no way to ask for them.
  *
  * @throws OpportuneError with code `invalid_type` when `response` is not the document
  *   `findAvailability` answers with: no engine answer writes a field of another type,
@@ -102,6 +110,7 @@ export function publicResponse(response: Response): PublicResponse {
     "publicResponse",
     "a response, an object with `dates`, `meta`, `offers` and `truncated`",
   );
+  const nextCursor = publicNextCursor(document);
   return {
     dates: field(
       document,
@@ -134,7 +143,31 @@ export function publicResponse(response: Response): PublicResponse {
       "a response's `truncated` as a boolean",
       "publicResponse",
     ),
+    ...(nextCursor === undefined ? {} : { next_cursor: nextCursor }),
   };
+}
+
+/**
+ * The `next_cursor` `document` carries, or `undefined` when it carries none.
+ *
+ * A whole answer omits the field, and a document that has been through a binding that
+ * writes every key — or a JSON column — spells the same thing as `null`; both mean
+ * there is no next page. Anything else is not a cursor: a number, a boolean, an object
+ * or a list would leave the projection as a value a route hands a visitor as if it
+ * resumed a search, so it is the rejection rather than a field written through.
+ */
+function publicNextCursor(document: Record<string, unknown>): string | undefined {
+  const value = document["next_cursor"];
+  if (value === undefined || value === null) {
+    return undefined;
+  }
+  return field(
+    document,
+    "next_cursor",
+    isText,
+    "a response's `next_cursor` as a string",
+    "publicResponse",
+  );
 }
 
 /**

@@ -127,6 +127,7 @@ replacing them.
 | `offers[].flags` | `Vec<OfferFlag>` | What the caller should know that does not make the offer invalid. `calendar_unknown` means an assigned host has no calendar, so their availability was assumed rather than checked. |
 | `dates` | `Vec<DateCount>` | `{date, offers}` for every civil date the search window touches in the display zone, counted **before** `limit` truncates the offer list, so a date picker never reads a cut-off day as empty. A date the rules close has `offers: 0`. |
 | `truncated` | `bool` | Whether `limit` cut `offers` short. |
+| `next_cursor` | `Option<String>` | The opaque cursor that resumes the search after a truncated page, or absent when the list is whole. Pass it back as `Request::cursor` for the next page; the pages concatenate to the unpaginated answer, and each keeps this table's full-window `dates`, `warnings` and `excluded` counts. |
 | `excluded` | `Vec<Excluded>` | `{start, part, reasons}` for the starts that were not offered, in start order. Empty unless `Request::explain` is set. |
 | `excluded_truncated` | `bool` | Whether `explain.limit` cut the exclusion list short. Always `false` without an explanation. |
 | `warnings` | `Vec<Diagnostic>` | Request warnings that did not stop the search, such as a window no candidate's booking and travel fits inside. |
@@ -1000,9 +1001,9 @@ default engine, and each has module-level `*_json` and `*_async` forms; the
 
 `required_ranges` accepts a `RangesQuery`, a whole `Request`, or the mapping
 either is read from, in Python as it does in TypeScript. A request is projected
-onto the query's four fields, so the six request-only fields (`occurrences`,
-`exclude_event_keys`, `calendars`, `weights`, `limit`, `explain`) are dropped
-after validation rather than read by the fetch planner.
+onto the query's four fields, so the seven request-only fields (`occurrences`,
+`exclude_event_keys`, `calendars`, `weights`, `limit`, `explain`, `cursor`) are
+dropped after validation rather than read by the fetch planner.
 
 `Limits()` is valid with every field omitted: an omitted or `null` field means
 the engine default, so `Engine(limits=Limits(max_participants=50))` overrides one

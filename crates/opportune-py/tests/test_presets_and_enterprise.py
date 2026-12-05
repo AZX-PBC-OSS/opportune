@@ -1555,6 +1555,7 @@ def test_the_public_projection_is_reachable_and_typed_by_the_package() -> None:
         "excluded",
         "excluded_truncated",
         "meta",
+        "next_cursor",
         "offers",
         "truncated",
         "warnings",

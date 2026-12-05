@@ -373,11 +373,11 @@ test("an explicit null on a defaulted field is the default the specification sta
 });
 
 test("a whole request is a ranges query, and a stray field is still unknown", () => {
-  // A `RangesQuery` is a `Request` without the six fields the ranges do not read, and
+  // A `RangesQuery` is a `Request` without the seven fields the ranges do not read, and
   // the wire layer reads a query with `deny_unknown_fields`. Passing the request a
   // caller already holds therefore used to compile — both types have `now`, `goal`,
   // `participants` and `rules` — and crash on the first engine call with
-  // `unknown_field`. The six fields are dropped here, and only those six: what the
+  // `unknown_field`. The seven fields are dropped here, and only those seven: what the
   // answer says for the request is what it says for the query beneath it, and a
   // misspelled field is still a query the wire does not read.
   const engine = new Engine();
@@ -390,6 +390,7 @@ test("a whole request is a ranges query, and a stray field is still unknown", ()
     weights: { ana: 1 },
     limit: 5,
     explain: { limit: 3 },
+    cursor: "resume-token",
   };
 
   assert.equal(engine.requiredRangesJson(request), engine.requiredRangesJson(query));
@@ -397,14 +398,14 @@ test("a whole request is a ranges query, and a stray field is still unknown", ()
   assert.equal(requiredRangesJson(request), engine.requiredRangesJson(query));
   assert.deepEqual(requiredRanges(request), engine.requiredRanges(query));
 
-  // The six fields are the whole of the difference, so anything else the caller added
+  // The seven fields are the whole of the difference, so anything else the caller added
   // is sent as it stands rather than dropped with them.
   assertRejection(() => engine.requiredRangesJson({ ...query, bogus: 1 }), "unknown_field");
   assertRejection(() => requiredRangesJson({ ...request, bogus: 1 }), "unknown_field");
 });
 
-test("the whole-request form keeps the query's own fields, not only the six it drops", () => {
-  // Dropping the six request-only fields is only half the projection: the fields a
+test("the whole-request form keeps the query's own fields, not only the seven it drops", () => {
+  // Dropping the seven request-only fields is only half the projection: the fields a
   // query does read have to reach the wire unchanged. Two of them move the answer —
   // a `rest` rule widens the calendar range to the days it reads, and a participant's
   // own zone moves the hull to their local days — so a projection that dropped either
@@ -430,7 +431,7 @@ test("the whole-request form keeps the query's own fields, not only the six it d
   }
 
   // The request a caller already holds therefore answers what both query documents
-  // answer, not the six-fields-dropped remainder of them.
+  // answer, not the seven-fields-dropped remainder of them.
   const beneath = { ...rested, participants: remote.participants };
   const request = {
     ...beneath,
@@ -440,6 +441,7 @@ test("the whole-request form keeps the query's own fields, not only the six it d
     weights: { ana: 1 },
     limit: 5,
     explain: { limit: 3 },
+    cursor: "resume-token",
   };
   assert.equal(engine.requiredRangesJson(request), engine.requiredRangesJson(beneath));
   assert.deepEqual(requiredRanges(request), engine.requiredRanges(beneath));

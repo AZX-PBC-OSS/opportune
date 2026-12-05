@@ -809,6 +809,12 @@ class Response(OpportuneModel):
         Field(description="Whether the explanation limit cut the exclusion list short."),
     ]
     meta: Annotated[Meta, Field(description="The versions the answer was produced from.")]
+    next_cursor: Annotated[
+        str | None,
+        Field(
+            description="The cursor that resumes the search after this page, or absent when the list\nis whole."
+        ),
+    ] = None
     offers: Annotated[list[Offer], Field(description="The bookable times, in start order.")]
     truncated: Annotated[bool, Field(description="Whether the offer limit cut the list short.")]
     warnings: Annotated[list[Diagnostic], Field(description="Request warnings.")]
@@ -944,6 +950,12 @@ class Request(OpportuneModel):
         dict[str, CalendarSpec] | None,
         Field(description="Named working calendars, by name.", validate_default=True),
     ] = {}
+    cursor: Annotated[
+        str | None,
+        Field(
+            description="The opaque cursor a previous answer's `next_cursor` returned, or absent to\nstart at the beginning of the search.\n\nA cursor continues the same search rather than narrowing it: the answer\nkeeps reporting the whole search window's dates, warnings and exclusions."
+        ),
+    ] = None
     exclude_event_keys: Annotated[
         list[str] | None,
         Field(
