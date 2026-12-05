@@ -70,7 +70,7 @@ export interface PublicResponse {
    * The cursor that resumes the search after this page, or absent when the visitor has
    * the whole list.
    */
-  next_cursor?: string;
+  next_cursor?: string | undefined;
   /** The bookable times, in start order. */
   offers: PublicOffer[];
   /**

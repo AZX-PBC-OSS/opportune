@@ -53,17 +53,17 @@ export interface SingleGoalOptions {
   /** The range of starts to consider. */
   searchWindow: Span;
   /** The zone offers are grouped by date in, or absent for the event zone. */
-  displayZone?: string | null;
+  displayZone?: string | null | undefined;
   /** The grid candidate starts are drawn from, or absent for the default grid. */
-  grid?: Grid | null;
+  grid?: Grid | null | undefined;
   /** Caller-supplied candidate starts, instead of a grid: one instant or a list. */
-  candidates?: string | readonly string[] | null;
+  candidates?: string | readonly string[] | null | undefined;
   /** The part's ID, or absent for `main`. */
-  partId?: string | null;
+  partId?: string | null | undefined;
   /** What is being booked: one tag or a list of tags. */
-  tags?: string | readonly string[] | null;
+  tags?: string | readonly string[] | null | undefined;
   /** Travel the new booking needs, or absent for none. */
-  travel?: Travel | null;
+  travel?: Travel | null | undefined;
 }
 
 /**

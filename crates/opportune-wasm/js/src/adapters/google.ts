@@ -44,7 +44,7 @@ export { MARKER_EVENT_KEY, MARKER_TAGS } from "../constants.js";
 export function eventsListToBlocks(
   payload: string | object,
   participantZone: string,
-  options: { engine?: Engine } = {},
+  options: { engine?: Engine | undefined } = {},
 ): CalendarOutcome {
   const payloadJson = payloadText(payload);
   const zone = argument(participantZone, "the participant zone");
@@ -71,7 +71,7 @@ export function eventsListToBlocks(
  */
 export function freeBusyToBlocks(
   payload: string | object,
-  options: { engine?: Engine } = {},
+  options: { engine?: Engine | undefined } = {},
 ): Record<string, CalendarOutcome> {
   const payloadJson = payloadText(payload);
   const { engine } = adapterOptions(options, "freeBusyToBlocks");

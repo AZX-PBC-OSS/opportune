@@ -451,8 +451,15 @@ export function defaultLimits(): Limits {
  * code — `invalid_type`, `invalid_value`, `missing_field` or `unknown_field` — and
  * the pointer of the field. Passing a non-object `overrides` argument is rejected
  * here with `invalid_type`.
+ *
+ * Each field also accepts an explicit `undefined`, the value a caller's optional
+ * variable holds, because the runtime reads it as an absent field. The mapped type says
+ * so where `Partial<Limits>` cannot: under `exactOptionalPropertyTypes` an optional
+ * property's write type leaves `undefined` out, even though reading it may answer it.
  */
-export function limitsWith(overrides: Partial<Limits>): Limits {
+export function limitsWith(overrides: {
+  [Cap in keyof Limits]?: Limits[Cap] | undefined;
+}): Limits {
   const applied = optionsOf(overrides, "limitsWith");
   const defined = Object.fromEntries(
     Object.entries(applied).filter(([, value]) => value !== undefined),

@@ -18,7 +18,7 @@ const FIVE_LIMITS: &str = r#"{
 fn a_five_field_limits_document_parses_with_the_engine_defaults() {
     let limits = parse_limits(FIVE_LIMITS).expect("a five-field document parses");
     assert_eq!(limits, Limits::default());
-    assert_eq!(limits.max_rules, 500);
+    assert_eq!(limits.max_rules, 2_500);
     assert_eq!(limits.max_occurrences, 50_000);
     assert_eq!(limits.max_requirement_slots, 64);
     assert_eq!(limits.max_duration_minutes, 7 * 24 * 60);
@@ -138,7 +138,7 @@ fn a_nine_field_limits_document_takes_the_zone_period_default() {
       "max_search_window_days": 92,
       "max_candidate_starts": 100000,
       "max_explain_limit": 10000,
-      "max_rules": 500,
+      "max_rules": 2500,
       "max_occurrences": 50000,
       "max_requirement_slots": 64,
       "max_duration_minutes": 10080

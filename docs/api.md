@@ -705,8 +705,8 @@ name a request that cannot mean what its author intended:
 
 Configurable caps on request size: participants (`max_participants`), blocks per
 participant (`max_blocks_per_participant`), zone periods per participant
-(`max_zone_periods_per_participant`, 1,000 by default), rules (`max_rules`),
-occurrences (`max_occurrences`), the host slots a requirement may ask for
+(`max_zone_periods_per_participant`, 1,000 by default), rules (`max_rules`, 2,500 by
+default), occurrences (`max_occurrences`), the host slots a requirement may ask for
 (`max_requirement_slots`) and the terms it may name (the same
 `max_requirement_slots`, counted as terms so a zero-count one cannot escape it),
 the search window in days (`max_search_window_days`), candidate starts

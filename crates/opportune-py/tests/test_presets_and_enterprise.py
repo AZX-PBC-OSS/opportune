@@ -1401,7 +1401,7 @@ def test_the_default_limits_are_the_engines_own_and_override_cleanly() -> None:
         "max_search_window_days": 92,
         "max_candidate_starts": 100_000,
         "max_explain_limit": 10_000,
-        "max_rules": 500,
+        "max_rules": 2_500,
         "max_occurrences": 50_000,
         "max_requirement_slots": 64,
         "max_duration_minutes": 10_080,
