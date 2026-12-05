@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/AZX-PBC-OSS/opportune/compare/v0.2.2...v0.3.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* `opportune::model::Request` and `opportune_json::WireRequest` gain a public `cursor` field, and `opportune_json::WireResponse` gains a public `next_cursor` field, so Rust exhaustive struct literals and exhaustive struct patterns over those types no longer compile. Wire JSON, Python, TypeScript/WASM, and Rust callers using `Request::new(...).with_*()` or `Response` values are unaffected.
+
+### Features
+
+* add opaque cursor pagination and disjoint participant-scoped rule IDs ([#27](https://github.com/AZX-PBC-OSS/opportune/issues/27)) ([ffbb447](https://github.com/AZX-PBC-OSS/opportune/commit/ffbb4471bbced171ae5ba8507574c11cb2502c11)), closes [#25](https://github.com/AZX-PBC-OSS/opportune/issues/25) [#26](https://github.com/AZX-PBC-OSS/opportune/issues/26)
+
 ## [0.2.2](https://github.com/AZX-PBC-OSS/opportune/compare/v0.2.1...v0.2.2) (2026-11-25)
 
 
