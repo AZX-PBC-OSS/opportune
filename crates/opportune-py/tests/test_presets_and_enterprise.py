@@ -6,6 +6,8 @@ model the engine rejects, or a sugar helper that drifted from the general shapes
 fails here rather than in an application.
 """
 
+import asyncio
+import json
 from collections.abc import Callable, Sequence
 
 import pytest
@@ -1549,7 +1551,14 @@ def test_the_public_projection_is_reachable_and_typed_by_the_package() -> None:
     assert isinstance(projected, PublicResponse)
     assert isinstance(projected.offers[0], PublicOffer)
     assert projected.offers[0].events[0].part == "main"
-    assert set(projected.model_dump()) == {"dates", "meta", "offers", "truncated"}
+    assert projected.next_cursor is None, "a whole list has no next page to fetch"
+    assert set(projected.model_dump()) == {
+        "dates",
+        "meta",
+        "next_cursor",
+        "offers",
+        "truncated",
+    }
     assert set(answer.model_dump()) == {
         "dates",
         "excluded",
@@ -1608,6 +1617,7 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
     assert projected.truncated is answer.truncated
     assert projected.dates == answer.dates
     assert projected.meta == answer.meta
+    assert projected.next_cursor == answer.next_cursor
     assert len(projected.offers) == len(answer.offers)
     for kept, source in zip(projected.offers, answer.offers, strict=True):
         assert kept.flags == source.flags == ["calendar_unknown"]
@@ -1624,6 +1634,286 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
     assert verdict.valid is check.valid
     assert verdict.flags == check.flags == ["calendar_unknown"]
     assert verdict.meta == check.meta
+
+
+def _four_slot_request() -> Request:
+    """A request whose empty two-hour window offers four half-hour slots."""
+    return Request(
+        now="2027-06-14T08:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            search_window=("2027-06-14T09:00Z", "2027-06-14T11:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="UTC", calendar=[])],
+    )
+
+
+def _paged(engine: Engine, request: Request) -> list[Response]:
+    """Every page of `request`'s answer, following the engine's own cursors."""
+    pages: list[Response] = []
+    while True:
+        cursor = pages[-1].next_cursor if pages else None
+        pages.append(engine.find_availability(request.model_copy(update={"cursor": cursor})))
+        if pages[-1].next_cursor is None:
+            return pages
+        assert len(pages) < 10, "the walk did not end"
+
+
+def test_pagination_walks_every_page_and_keeps_the_window_whole() -> None:
+    """Following ``next_cursor`` collects exactly the unpaginated answer's offers.
+
+    The cursor is the engine's own resume point, so a caller never shifts the
+    search window to page: every page reports the whole window's ``dates`` — the
+    counts a visitor reads as availability — and the pages concatenate to the
+    answer the same request gives without a limit.
+    """
+    engine = Engine()
+    limited = _four_slot_request().model_copy(update={"limit": 2})
+    whole = engine.find_availability(_four_slot_request())
+
+    pages = _paged(engine, limited)
+
+    assert len(pages) == 2, "four slots two at a time fill two pages"
+    assert [offer.events[0].start for offer in pages[0].offers + pages[1].offers] == [
+        offer.events[0].start for offer in whole.offers
+    ], "the pages concatenate to the unpaginated answer"
+    assert pages[0].truncated and pages[0].next_cursor is not None
+    assert pages[1].truncated is False and pages[1].next_cursor is None, (
+        "the last page says the list is whole"
+    )
+    assert all(page.dates == whole.dates for page in pages), (
+        "every page reports the whole window's dates, not its own"
+    )
+
+
+def test_pagination_is_the_same_answer_over_every_call_shape() -> None:
+    """Sync, async, raw JSON and the free function answer one request identically.
+
+    The async call is the one an ``async def`` route awaits and the ``_json`` call
+    the one a raw route serves, so a cursor read out of one shape must resume in
+    another: a page fetched one way continues exactly where the last one ended.
+    """
+    engine = Engine()
+    request = _four_slot_request().model_copy(update={"limit": 2})
+
+    sync = engine.find_availability(request)
+    assert asyncio.run(engine.find_availability_async(request)).model_dump_json() == (
+        sync.model_dump_json()
+    ), "the async call serves the same page"
+    assert Response.model_validate_json(engine.find_availability_json(request)) == sync, (
+        "the raw document is the same answer"
+    )
+    assert find_availability(request) == sync, "the free function serves the same answer"
+    assert find_availability_json(request) == engine.find_availability_json(request), (
+        "the free raw call serves the same document"
+    )
+
+    resumed = request.model_copy(update={"cursor": sync.next_cursor})
+    assert sync.next_cursor is not None, "the fixture is truncated"
+    next_page = asyncio.run(engine.find_availability_async(resumed))
+    assert [offer.events[0].start for offer in next_page.offers] == [
+        offer.events[0].start for offer in _paged(engine, request)[1].offers
+    ], "a cursor read out of one shape resumes in another"
+    assert Response.model_validate_json(engine.find_availability_json(resumed)) == next_page, (
+        "the raw JSON call resumes onto the same second page"
+    )
+
+
+def test_the_projection_hands_back_the_cursor_that_resumes_the_search() -> None:
+    """A truncated answer's cursor survives the projection; a whole one's does not.
+
+    ``next_cursor`` is one of the fields a visitor acts on — the next page is
+    fetched with it — so the projection keeps it, exactly as the answer wrote it
+    and however the answer reached the helper: as the engine's model or as the
+    document a cache holds.
+    """
+    engine = Engine()
+    limited = _four_slot_request().model_copy(update={"limit": 2})
+    page = engine.find_availability(limited)
+    projected = public_response(page)
+
+    assert page.next_cursor is not None, "the fixture is truncated"
+    assert projected.next_cursor == page.next_cursor
+    last = engine.find_availability(limited.model_copy(update={"cursor": page.next_cursor}))
+    assert public_response(last).next_cursor is None, "the last page offers nothing to resume"
+
+    stored = json.loads(page.model_dump_json(by_alias=True, exclude_none=True))
+    assert public_response(stored) == projected, "the stored document projects identically"
+
+    whole_stored = json.loads(last.model_dump_json(by_alias=True, exclude_none=True))
+    whole_stored["next_cursor"] = None
+    assert public_response(whole_stored).next_cursor is None, (
+        "a stored whole answer may spell its absent cursor as null"
+    )
+
+
+@pytest.mark.parametrize("malformed", [7, b"djE6MzAyMTY2OTE"], ids=["number", "bytes"])
+def test_a_stored_answer_whose_cursor_is_not_text_is_refused(malformed: object) -> None:
+    """A mapping whose ``next_cursor`` is not a string is a defect, not a cursor.
+
+    A cache holds whatever was written to it, and a document that carries a number
+    or bytes where the engine writes text would hand a route's visitor a cursor no
+    page accepts. The helper refuses the value at its mapping boundary rather than
+    letting Pydantic coerce bytes into a cursor the caller did not write.
+    """
+    page = Engine().find_availability(_four_slot_request().model_copy(update={"limit": 2}))
+    stored = json.loads(page.model_dump_json(by_alias=True, exclude_none=True))
+    stored["next_cursor"] = malformed
+
+    with pytest.raises(OpportuneError) as raised:
+        public_response(stored)
+
+    assert raised.value.code == "invalid_argument"
+    assert "next_cursor" in raised.value.message
+
+
+def test_an_invalid_cursor_is_rejected_at_its_field_wherever_it_is_sent() -> None:
+    """A cursor the engine cannot read is the request's finding, at ``/cursor``.
+
+    The pointer is the field the client wrote, the code is the engine's stable one,
+    and the rejection is the same whether the document reaches the search or only
+    the static pass — a caller paging cannot be told less than where to correct.
+    """
+    engine = Engine()
+    request = _four_slot_request().model_copy(update={"cursor": "!!not-base64url!!"})
+
+    with pytest.raises(OpportuneError) as raised:
+        engine.find_availability(request)
+    assert [(finding.code, finding.path) for finding in raised.value.errors] == [
+        ("invalid_cursor", "/cursor")
+    ]
+
+    checked = engine.validate(request)
+    assert [(finding.code, finding.path) for finding in checked.errors] == [
+        ("invalid_cursor", "/cursor")
+    ]
+
+
+def _hours_scoped_to(participant: str, hours: str) -> Rule:
+    """A window rule named ``hours`` open `hours`, scoped to that participant.
+
+    The scoping goes through :func:`and_who`, so the rule reads the way a caller
+    composes one: a preset narrowed to the participants it names.
+    """
+    return and_who(
+        presets.business_hours("mon-sun", hours, rule_id="hours"), {"ids": [participant]}
+    )
+
+
+def test_disjoint_participants_may_each_carry_their_own_rule_of_the_same_id() -> None:
+    """Two participants' rules named alike are two rules, not one repeated one.
+
+    ``ana`` and ``bob`` each carry a window rule named ``hours`` with their own
+    hours, and the booking needs both. Validation passes, each participant is
+    judged by their own window alone — the same ID citing one participant's hours
+    at one start and the other's at the next — and the citation is the unprefixed
+    ``hours`` beside the participant it applies to, the one a caller used to have
+    to prefix and strip.
+    """
+    engine = Engine()
+    request = Request(
+        now="2027-06-14T08:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana"), person("bob")]),
+            zone="UTC",
+            search_window=("2027-06-14T09:00Z", "2027-06-14T11:00Z"),
+        ),
+        participants=[
+            Participant(id="ana", zone="UTC", calendar=[]),
+            Participant(id="bob", zone="UTC", calendar=[]),
+        ],
+        rules=[
+            _hours_scoped_to("ana", "09:00-10:00"),
+            _hours_scoped_to("bob", "10:00-11:00"),
+        ],
+        explain=Explain(limit=10),
+    )
+
+    answer = engine.find_availability(request)
+
+    assert [offer.events[0].start for offer in answer.offers] == [], (
+        "the two windows never overlap, so no start suits both"
+    )
+    assert _reasons_at(answer, "2027-06-14T09:30Z") == [("bob", "outside_window", "hours")], (
+        "bob is excluded by his own window alone, ana's never touching him"
+    )
+    assert _reasons_at(answer, "2027-06-14T10:30Z") == [("ana", "outside_window", "hours")], (
+        "ana is excluded by her own window alone, bob's never touching her"
+    )
+
+
+def test_disjoint_scopes_carved_by_except_who_may_share_a_rule_id_too() -> None:
+    """``except_who`` carves a scope the duplicate check reads as disjoint.
+
+    A rule scoped to ``ana`` and ``bob`` and then excepting ``ana`` applies to
+    ``bob`` alone, so it shares its ID with a rule scoped to ``ana`` the way two
+    disjoint rules may — and the same carve that keeps ``ana`` overlaps, and is
+    refused.
+    """
+    engine = Engine()
+    shared = presets.business_hours("mon-sun", "09:00-11:00", rule_id="hours")
+
+    def request_with(second: Rule) -> Request:
+        return Request(
+            now="2027-06-14T08:00Z",
+            goal=single_goal(
+                "30m",
+                Requirement(all=[person("ana")]),
+                zone="UTC",
+                search_window=("2027-06-14T09:00Z", "2027-06-14T11:00Z"),
+            ),
+            participants=[
+                Participant(id="ana", zone="UTC", calendar=[]),
+                Participant(id="bob", zone="UTC", calendar=[]),
+            ],
+            rules=[_hours_scoped_to("ana", "09:00-10:00"), second],
+        )
+
+    bob_only = except_who(and_who(shared, {"ids": ["ana", "bob"]}), {"ids": ["ana"]})
+    assert engine.find_availability(request_with(bob_only)).offers, (
+        "a scope disjoint from ana's carries the same ID without a rejection"
+    )
+
+    with pytest.raises(OpportuneError) as raised:
+        engine.find_availability(request_with(and_who(shared, {"ids": ["ana", "bob"]})))
+    assert raised.value.code == "invalid_request"
+    assert [(finding.code, finding.path) for finding in raised.value.errors] == [
+        ("rule_id_duplicate", "/rules/1/id")
+    ], "a scope overlapping a claimed participant is still a duplicate"
+
+
+def test_a_pool_wide_rule_still_refuses_to_share_an_id_with_any_rule() -> None:
+    """The disjoint scopes never widen what a plain duplicate check catches.
+
+    A rule without an explicit participant scope applies pool-wide, so it collides
+    with a scoped rule of the same ID exactly as two unscoped rules always did:
+    the new freedom belongs to disjoint scopes, not to a shared ID.
+    """
+    engine = Engine()
+    request = Request(
+        now="2027-06-14T08:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            search_window=("2027-06-14T09:00Z", "2027-06-14T11:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="UTC", calendar=[])],
+        rules=[
+            presets.business_hours("mon-sun", "09:00-11:00", rule_id="hours"),
+            _hours_scoped_to("ana", "09:00-10:00"),
+        ],
+    )
+
+    with pytest.raises(OpportuneError) as raised:
+        engine.find_availability(request)
+
+    assert [(finding.code, finding.path) for finding in raised.value.errors] == [
+        ("rule_id_duplicate", "/rules/1/id")
+    ]
 
 
 def test_the_adapters_marker_constants_are_reachable_from_the_package() -> None:
