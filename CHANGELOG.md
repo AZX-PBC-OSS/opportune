@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/AZX-PBC-OSS/opportune/compare/v0.3.0...v0.3.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* decompose oversized core/wire/test modules and harden CI, Makefile, and JS test gates ([50ddb00](https://github.com/AZX-PBC-OSS/opportune/commit/50ddb00725222fe5d4130cd8364f61a579e43477))
+
 ## [0.3.0](https://github.com/AZX-PBC-OSS/opportune/compare/v0.2.2...v0.3.0) (2026-12-05)
 
 
