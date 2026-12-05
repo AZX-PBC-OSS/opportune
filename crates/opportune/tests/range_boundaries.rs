@@ -1,8 +1,8 @@
-//! Adversarial probes for the ends of the supported range: a search and a
+//! Adversarial cases for the ends of the supported range: a search and a
 //! confirmation must agree on every start at both ends, where the judged ranges
 //! and the representable minutes differ.
 //!
-//! Every probe here builds a real request, runs it on a real engine and asserts
+//! Every case here builds a real request, runs it on a real engine and asserts
 //! the answer a caller acts on.
 
 #![cfg(feature = "bundled-tzdb")]
@@ -1253,7 +1253,7 @@ fn an_overridden_fetch_envelope_preserves_rest_exclusions_after_stripping() {
 
 /// A cap still decides a confirmation whose search window is longer than the
 /// configured maximum — a request only a confirmation can run, and the shape the
-/// scope split newly admits. The cap's bucket for the proposed start is what
+/// request-wide fetch scope admits. The cap's bucket for the proposed start is what
 /// decides, so the answer must not depend on how far the window reaches.
 #[test]
 fn a_cap_still_decides_a_confirmation_the_search_would_reject() {

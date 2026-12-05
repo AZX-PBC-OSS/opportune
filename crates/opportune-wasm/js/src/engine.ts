@@ -208,9 +208,9 @@ export class Engine {
    * The calendar and occurrence data a request needs, before fetching any.
    *
    * `query` may also be the whole request the ranges are for: a `RangesQuery` is a
-   * `Request` without the six fields the engine does not read here, so the request
+   * `Request` without the seven fields the engine does not read here, so the request
    * a caller already holds is one argument rather than a second document to build by
-   * hand. Fields outside those six are still sent, and still rejected.
+   * hand. Fields outside those seven are still sent, and still rejected.
    *
    * The returned hulls start a two-phase fetch, not a one-pass query: a cap merges
    * every record sharing an event key across all supplied time ranges.
@@ -337,7 +337,7 @@ export function binding(engine?: Engine): WasmEngine {
 }
 
 /**
- * The six `Request` fields a `RangesQuery` has no place for.
+ * The seven `Request` fields a `RangesQuery` has no place for.
  *
  * The wire layer reads a query with `deny_unknown_fields`, so a request handed
  * straight to {@link Engine.requiredRanges} is rejected for carrying fields the
@@ -352,12 +352,13 @@ const REQUEST_ONLY: readonly string[] = [
   "weights",
   "limit",
   "explain",
+  "cursor",
 ];
 
 /**
  * The `RangesQuery` inside `query`, as the JSON text the module reads.
  *
- * Only the six fields above are dropped. Anything else the caller added is sent as
+ * Only the seven fields above are dropped. Anything else the caller added is sent as
  * it is, so a misspelled field is still `unknown_field` at the wire rather than a
  * silently narrower query: a request with a typo has to fail the same way a query
  * with one does.
@@ -450,8 +451,15 @@ export function defaultLimits(): Limits {
  * code — `invalid_type`, `invalid_value`, `missing_field` or `unknown_field` — and
  * the pointer of the field. Passing a non-object `overrides` argument is rejected
  * here with `invalid_type`.
+ *
+ * Each field also accepts an explicit `undefined`, the value a caller's optional
+ * variable holds, because the runtime reads it as an absent field. The mapped type says
+ * so where `Partial<Limits>` cannot: under `exactOptionalPropertyTypes` an optional
+ * property's write type leaves `undefined` out, even though reading it may answer it.
  */
-export function limitsWith(overrides: Partial<Limits>): Limits {
+export function limitsWith(overrides: {
+  [Cap in keyof Limits]?: Limits[Cap] | undefined;
+}): Limits {
   const applied = optionsOf(overrides, "limitsWith");
   const defined = Object.fromEntries(
     Object.entries(applied).filter(([, value]) => value !== undefined),

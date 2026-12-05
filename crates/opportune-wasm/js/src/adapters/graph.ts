@@ -68,7 +68,10 @@ export {
 export function calendarViewToBlocks(
   payload: string | object,
   participantZone: string,
-  options: { categoryMap?: Readonly<Record<string, string>> | null; engine?: Engine } = {},
+  options: {
+    categoryMap?: Readonly<Record<string, string>> | null | undefined;
+    engine?: Engine | undefined;
+  } = {},
 ): CalendarOutcome {
   const payloadJson = payloadText(payload);
   const zone = argument(participantZone, "the participant zone");
@@ -136,7 +139,7 @@ function categoryMapText(map: Readonly<Record<string, string>>): string {
  */
 export function getScheduleToBlocks(
   payload: string | object,
-  options: { engine?: Engine } = {},
+  options: { engine?: Engine | undefined } = {},
 ): Record<string, CalendarOutcome> {
   const payloadJson = payloadText(payload);
   const { engine } = adapterOptions(options, "getScheduleToBlocks");
@@ -168,7 +171,12 @@ export function getScheduleToBlocks(
  */
 export function workingHoursToRule(
   payload: string | object,
-  options: { ruleId?: string; who?: Selector; when?: Selector; engine?: Engine } = {},
+  options: {
+    ruleId?: string | undefined;
+    who?: Selector | undefined;
+    when?: Selector | undefined;
+    engine?: Engine | undefined;
+  } = {},
 ): GraphWorkingHoursOutcome {
   const payloadJson = payloadText(payload);
   const { ruleId: named, who, when, engine } = adapterOptions(options, "workingHoursToRule");

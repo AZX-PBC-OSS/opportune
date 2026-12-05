@@ -21,6 +21,12 @@
  * `node --test` and `bun test` resolve them through `dist/`, while `npm run check`
  * resolves them to `src/` (see `tsconfig.check.json`). That is what lets the
  * typechecker read this file without a wasm build.
+ *
+ * The options a caller passes are the third surface: every hand-written option type
+ * accepts an explicit `undefined`, the value a caller's optional variable holds and the
+ * runtime reads as an absent field. Those types are not generated, so no schema gate
+ * covers them; the calls in the explicit-`undefined` case make this compile fail if one
+ * stops accepting it.
  */
 
 import assert from "node:assert/strict";
@@ -28,13 +34,22 @@ import test from "node:test";
 
 import {
   OpportuneError,
+  defaultLimits,
+  findAvailability,
   httpStatusForError,
   isKnownStatus,
+  limitsWith,
+  publicResponse,
   requiredRanges,
   singleGoal,
   statusPolicy,
   type Block,
   type BlockStatus,
+  type CapMeasure,
+  type CapPer,
+  type Diagnostic,
+  type Engine,
+  type Grid,
   type GraphWorkingHoursOutcome,
   type OfferFlag,
   type OpportuneErrorCode,
@@ -43,8 +58,10 @@ import {
   type PublicSlotCheck,
   type RangesQuery,
   type Request,
+  type Selector,
   type Status,
   type StatusPolicyRule,
+  type Travel,
   type WindowRule,
 } from "opportune";
 import {
@@ -55,12 +72,17 @@ import {
 import { eventsListToBlocks, freeBusyToBlocks } from "opportune/adapters/google";
 import {
   andWho,
+  availableOnly,
+  buffers,
   businessHours,
   capPerDay,
+  capPerWeek,
+  datedHours,
   exceptWho,
   httpStatusForError as presetHttpStatusForError,
   statusPolicy as presetStatusPolicy,
   unless,
+  weeklyHours,
   type BlockStatus as PresetBlockStatus,
   type CapRule,
   type OfferFlag as PresetOfferFlag,
@@ -207,7 +229,7 @@ type RequestOnlyField = Exclude<keyof Request, keyof RangesQuery>;
  *
  * This is a copy of a list the projection keeps private, so it cannot catch that list
  * changing; the runtime cases in `errors_and_wasm32.test.mjs` do, from both sides —
- * one of the six surviving into the document and one of the query's own fields being
+ * one of the seven surviving into the document and one of the query's own fields being
  * dropped. What this catches is the generated schema moving underneath it: a `Request`
  * field added to the schema and not to the projection reaches the wire as
  * `unknown_field`, on a document the signature accepts, and a hand-written request in
@@ -220,6 +242,7 @@ const DROPPED = [
   "weights",
   "limit",
   "explain",
+  "cursor",
 ] as const satisfies readonly RequestOnlyField[];
 
 /** The blocks a conversion answered with, asserting it did convert. */
@@ -258,7 +281,7 @@ test("the five adapters read the SDK's own document shapes", () => {
 });
 
 test("a ranges query takes the request the caller already holds", () => {
-  // `Request` carries six fields a query has no place for. The signature accepts both
+  // `Request` carries seven fields a query has no place for. The signature accepts both
   // documents, so passing the request is one argument rather than a second document
   // rebuilt by hand — and the annotation below is what makes this the compile check
   // for it.
@@ -276,6 +299,7 @@ test("a ranges query takes the request the caller already holds", () => {
     weights: { rich: 1 },
     limit: 5,
     explain: { limit: 3 },
+    cursor: "resume-token",
   };
 
   const ranges = requiredRanges(request);
@@ -286,15 +310,15 @@ test("a ranges query takes the request the caller already holds", () => {
     "no calendar is stored, so the field is omitted rather than written as `null`",
   );
 
-  // The projection names the six fields it drops, and `DROPPED` above is what makes a
-  // seventh one fail this compile instead of the caller's first call: `uncovered` is
+  // The projection names the seven fields it drops, and `DROPPED` above is what makes an
+  // eighth one fail this compile instead of the caller's first call: `uncovered` is
   // `{}` only while every request-only field the generated types declare is a name the
   // engine's projection removes.
   const uncovered: Record<Exclude<RequestOnlyField, (typeof DROPPED)[number]>, never> = {};
   assert.deepEqual(
     Object.keys(uncovered),
     [],
-    "a `Request` field outside the six `requiredRanges` drops: a whole request now rejects it as `unknown_field`",
+    "a `Request` field outside the seven `requiredRanges` drops: a whole request now rejects it as `unknown_field`",
   );
 });
 
@@ -383,6 +407,177 @@ test("isKnownStatus narrows nullable Block.status and singleGoal accepts readonl
   assert.equal(httpStatusForError, presetHttpStatusForError);
   assert.equal(httpStatusForError(new OpportuneError("invalid_request", "bad")), 422);
   assert.equal(httpStatusForError(new OpportuneError("invalid_limits", "bad")), 500);
+});
+
+/**
+ * The hand-written options take an explicit `undefined`, the value an optional
+ * variable holds and the value every one of them reads as absent.
+ *
+ * `exactOptionalPropertyTypes` gives an optional property a write type without
+ * `undefined`, even though reading the property may answer it. So `Partial<Limits>` and
+ * an interface's own `field?: T` both refuse `{ field: maybeT }` where `maybeT` is
+ * `T | undefined`, while the runtime reads exactly that value as an absent field. The
+ * calls below are the assertion: dropping `| undefined` from any hand-written option
+ * type fails `npm run check` here. Each runtime assertion is the twin proving the value
+ * that compiled is the value the builder reads as that field's default.
+ */
+test("the hand-written options take an explicit `undefined` as an absent field", () => {
+  const maybeMaxRules: number | undefined = undefined;
+  const maybeRuleId: string | undefined = undefined;
+  const maybeZone: string | undefined = undefined;
+  const maybePartId: string | undefined = undefined;
+  const maybeSelector: Selector | undefined = undefined;
+  const maybeDates: Readonly<Record<string, string | readonly string[]>> | undefined = undefined;
+  const maybeMeasure: CapMeasure | undefined = undefined;
+  const maybePer: CapPer | undefined = undefined;
+  const maybeMinGap: string | undefined = undefined;
+  const maybeWeekStarts: string | undefined = undefined;
+  const maybeGrid: Grid | undefined = undefined;
+  const maybeTravel: Travel | undefined = undefined;
+  const maybeTags: readonly string[] | undefined = undefined;
+  const maybeCandidates: readonly string[] | undefined = undefined;
+  const maybePath: string | undefined = undefined;
+  const maybeErrors: Diagnostic[] | undefined = undefined;
+  const maybeCategoryMap: Readonly<Record<string, string>> | undefined = undefined;
+  const maybeEngine: Engine | undefined = undefined;
+  const maybeCursor: string | undefined = undefined;
+
+  // The one override the runtime filters out, so the engine's own cap stands.
+  const limits = limitsWith({ max_rules: maybeMaxRules });
+  assert.equal(limits.max_rules, defaultLimits().max_rules);
+
+  // Every optional field of the single-goal sugar.
+  const goal = singleGoal("30m", { all: [{ person: "ana" }] }, {
+    zone: "UTC",
+    searchWindow: ["2027-06-14T08:00Z", "2027-06-14T18:00Z"],
+    displayZone: maybeZone,
+    grid: maybeGrid,
+    candidates: maybeCandidates,
+    partId: maybePartId,
+    tags: maybeTags,
+    travel: maybeTravel,
+  });
+  const [part] = goal.parts;
+  assert.ok(part !== undefined, "a single goal has its one part");
+  assert.equal(goal.display_zone, undefined);
+  assert.equal(goal.grid, undefined);
+  assert.equal(goal.candidates, undefined);
+  assert.equal(part.id, undefined);
+  assert.equal(part.tags, undefined);
+  assert.equal(part.travel, undefined);
+
+  // The presets: the shared scope, the one field each adds, and its own default.
+  const hours = businessHours("mon-fri", "09:00-17:00", {
+    ruleId: maybeRuleId,
+    zone: maybeZone,
+    who: maybeSelector,
+    when: maybeSelector,
+  });
+  assert.equal(hours.id, "business_hours");
+  assert.equal(hours.params.zone, "participant");
+  assert.equal(hours.who, undefined);
+
+  const dated = datedHours({ "2027-06-14": "10:00-16:00" }, {
+    ruleId: maybeRuleId,
+    zone: maybeZone,
+  });
+  assert.equal(dated.id, "dated_hours");
+  assert.equal(dated.params.zone, "event");
+
+  const weekly = weeklyHours({ mon: "09:00-17:00" }, {
+    ruleId: maybeRuleId,
+    zone: maybeZone,
+    dates: maybeDates,
+    who: maybeSelector,
+    when: maybeSelector,
+  });
+  assert.equal(weekly.id, "weekly_hours");
+  assert.equal(weekly.params.zone, "participant");
+  assert.ok(!("dates" in weekly.params), "an undefined override adds no key");
+
+  const capped = capPerWeek({ tag: "interview" }, 2, {
+    ruleId: maybeRuleId,
+    measure: maybeMeasure,
+    per: maybePer,
+    zone: maybeZone,
+    weekStarts: maybeWeekStarts,
+    who: maybeSelector,
+    when: maybeSelector,
+  });
+  assert.equal(capped.id, "cap_per_week");
+  assert.deepEqual(
+    [capped.params.measure, capped.params.per, capped.params.zone, capped.params.week_starts],
+    ["count", "each", "participant", "mon"],
+  );
+
+  const gaps = buffers("10m", "10m", {
+    ruleId: maybeRuleId,
+    minGap: maybeMinGap,
+    who: maybeSelector,
+    when: maybeSelector,
+  });
+  assert.equal(gaps.id, "buffers");
+  assert.equal(gaps.params.min_gap, "0m");
+
+  const [attendee, only] = availableOnly(
+    "ana",
+    [["2027-06-14T09:00Z", "2027-06-14T11:30Z"]],
+    { ruleId: maybeRuleId },
+  );
+  assert.equal(attendee.id, "ana");
+  assert.equal(only.id, "available_only:ana");
+
+  // The adapters' options, with the engine named and absent on every one.
+  assert.equal(
+    blocks(
+      calendarViewToBlocks(CALENDAR_VIEW, "UTC", {
+        categoryMap: maybeCategoryMap,
+        engine: maybeEngine,
+      }),
+    ),
+    1,
+  );
+  assert.equal(blocks(eventsListToBlocks(EVENTS_LIST, "UTC", { engine: maybeEngine })), 1);
+  assert.deepEqual(Object.keys(getScheduleToBlocks(SCHEDULE, { engine: maybeEngine })), [
+    "ana@example.com",
+  ]);
+  assert.deepEqual(Object.keys(freeBusyToBlocks(FREE_BUSY, { engine: maybeEngine })), [
+    "ana@example.com",
+  ]);
+  const converted = rule(
+    workingHoursToRule(WORKING_HOURS, {
+      ruleId: maybeRuleId,
+      who: maybeSelector,
+      when: maybeSelector,
+      engine: maybeEngine,
+    }),
+  );
+  assert.equal(converted.id, "working_hours");
+  assert.deepEqual(
+    converted.who,
+    { role: "host" },
+    "an undefined selector leaves the engine's own host default",
+  );
+
+  // The error's own options, and the cursor on the public projection.
+  const rejected = new OpportuneError("invalid_json", "the document is not JSON", {
+    path: maybePath,
+    errors: maybeErrors,
+    cause: undefined,
+  });
+  assert.equal(rejected.path, null);
+  assert.deepEqual(rejected.errors, []);
+
+  const answer = findAvailability({
+    now: "2027-06-14T08:00Z",
+    goal: singleGoal("30m", { all: [{ person: "ana" }] }, {
+      zone: "UTC",
+      searchWindow: ["2027-06-14T08:00Z", "2027-06-14T18:00Z"],
+    }),
+    participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+  });
+  const projected: PublicResponse = { ...publicResponse(answer), next_cursor: maybeCursor };
+  assert.equal(projected.next_cursor, undefined);
 });
 
 /**

@@ -141,10 +141,11 @@ fn render_request(out: &mut String, engine: &Engine, request: &Request) {
 fn render_response(out: &mut String, engine: &Engine, request: &Request, response: &Response) {
     emit!(
         out,
-        "response offers={} dates={} truncated={} excluded={} excluded_truncated={}",
+        "response offers={} dates={} truncated={} next_cursor={} excluded={} excluded_truncated={}",
         response.offers.len(),
         response.dates.len(),
         response.truncated,
+        response.next_cursor.as_deref().unwrap_or("-"),
         response.excluded.len(),
         response.excluded_truncated
     );
@@ -262,4 +263,38 @@ fn flags(flags: &[OfferFlag]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join(",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_response;
+    use crate::scenarios::a1_scenarios;
+    use opportune::Engine;
+    use opportune::time::TimeZoneDatabase;
+
+    #[test]
+    fn the_response_summary_renders_a_real_next_cursor() {
+        let db = TimeZoneDatabase::bundled().expect("the bundled database is present");
+        let engine = Engine::builder().build().expect("the engine builds");
+        let mut request = a1_scenarios(&db, "UTC")
+            .into_iter()
+            .next()
+            .expect("the U1 scenario is present")
+            .request;
+        request.limit = Some(1);
+        let response = engine.find_availability(&request).unwrap();
+        assert!(response.truncated, "the scenario has another offer");
+        let cursor = response
+            .next_cursor
+            .as_deref()
+            .expect("a truncated response names its resume point");
+
+        let mut report = String::new();
+        render_response(&mut report, &engine, &request, &response);
+        let summary = report.lines().next().expect("the response has a summary");
+        assert!(
+            summary.contains(&format!("truncated=true next_cursor={cursor}")),
+            "the response summary omits the cursor: {summary}"
+        );
+    }
 }

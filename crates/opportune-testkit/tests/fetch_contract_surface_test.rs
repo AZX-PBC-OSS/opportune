@@ -1,4 +1,4 @@
-//! Behavioural probes for the fetch contract a generated client reads.
+//! Behavioural checks for the fetch contract a generated client reads.
 //!
 //! `RequiredRanges` in the domain crate and its JSON Schema description are the
 //! caller's fetch obligation. A restatement that drops a rule is worse than no
@@ -6,7 +6,7 @@
 //! little, and the engine answers with a false offer or a false exclusion on
 //! records the caller never sent.
 //!
-//! These probes run the engine against full data and against a fetch built from
+//! These checks run the engine against full data and against a fetch built from
 //! the published rule, so they fail on the consequence rather than on the wording
 //! of any document.
 

@@ -2,7 +2,7 @@
 
 Calendar availability and scheduling calculations across constraints, as a pure-Rust library with native Python and WebAssembly (Node, Bun, Cloudflare Workers, browsers, and module Web Workers) bindings.
 
-`opportune` takes a scheduling request — `now`, a booking goal, participants with their calendars, and a rule list — and deterministically returns bookable offers, date counts, travel holds, and optional exclusion reasons. It supports all seven rule kinds (`window`, `blackout`, `clearance`, `lead_time`, `status_policy`, `rest`, `cap`), multi-participant weighted matching, confirm-time validation (`check_slot`), fetch-hull planning (`required_ranges`), a deterministic JSON wire format, and Microsoft Graph and Google Calendar payload adapters.
+`opportune` takes a scheduling request — `now`, a booking goal, participants with their calendars, and a rule list — and deterministically returns bookable offers, date counts, travel holds, and optional exclusion reasons. It supports all seven rule kinds (`window`, `blackout`, `clearance`, `lead_time`, `status_policy`, `rest`, `cap`), multi-participant weighted matching, native cursor pagination, disjoint participant-scoped rule IDs, confirm-time validation (`check_slot`), fetch-hull planning (`required_ranges`), a deterministic JSON wire format, and Microsoft Graph and Google Calendar payload adapters.
 
 ## Rust
 
@@ -131,7 +131,7 @@ See [`docs/wasm.md`](docs/wasm.md) for runtime requirements, the JSON fast path,
 
 Full documentation publishes to [azx-pbc-oss.github.io/opportune](https://azx-pbc-oss.github.io/opportune/):
 
-- [`docs/recipes.md`](docs/recipes.md) — nine scenarios worked through in Rust, Python, and TypeScript, plus integration notes on occurrences, weighting, fetch planning, and engine lifecycle (start here for scheduling rules and integration patterns).
+- [`docs/recipes.md`](docs/recipes.md) — eleven scenarios worked through in Rust, Python, and TypeScript, plus integration notes on occurrences, weighting, fetch planning, and engine lifecycle (start here for scheduling rules and integration patterns).
 - [`docs/api.md`](docs/api.md) — Rust core, JSON wire format, provider adapters, and Python/FastAPI reference.
 - [`docs/wasm.md`](docs/wasm.md) — npm package, TypeScript types, adapters, and WASM bundle-size budget.
 - [`docs/design.md`](docs/design.md) — core design principles and semantics.

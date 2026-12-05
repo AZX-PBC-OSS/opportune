@@ -72,8 +72,8 @@ export class OpportuneError extends Error {
     code: OpportuneErrorCode,
     message: string,
     options: {
-      path?: string | null;
-      errors?: Diagnostic[];
+      path?: string | null | undefined;
+      errors?: Diagnostic[] | undefined;
       cause?: unknown;
     } = {},
   ) {

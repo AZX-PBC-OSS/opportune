@@ -1,4 +1,4 @@
-"""The documentation snippet gate, and the red-team case that proves it bites.
+"""The documentation snippet gate, and the negative tests that prove it bites.
 
 The gate extracts every classified `python` and `ts` fence from `README.md` and
 the pages under `docs/` and checks it against the package a reader would install;

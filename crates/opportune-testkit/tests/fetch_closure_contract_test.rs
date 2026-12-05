@@ -1,8 +1,8 @@
-//! Probe: does the documented two-phase fetch reproduce the full answer across
+//! Does the documented two-phase fetch reproduce the full answer across
 //! cap shapes the shipped closure property does not generate?
 //!
 //! The shipped closure property fixes one in-hull record, one far out-of-hull
-//! copy, two participants in one zone and no zone periods. This probe keeps the
+//! copy, two participants in one zone and no zone periods. This suite keeps the
 //! divergent shape — an in-hull record that seeds an event key and an out-of-hull
 //! copy of the same key with a different own span — and varies everything the
 //! `RequiredRanges` contract's load-bearing premise has to survive: a cap read in
@@ -191,9 +191,9 @@ fn cases() -> impl Strategy<Value = Case> {
     )
 }
 
-/// The probe request. `days == 0` keeps the six-hour window and the three fixed
-/// candidates; a positive `days` widens the window across bucket boundaries, and
-/// `grid` leaves the candidates to the engine so a search walks its own grid.
+/// The request for `case`. `days == 0` keeps the six-hour window and the three
+/// fixed candidates; a positive `days` widens the window across bucket boundaries,
+/// and `grid` leaves the candidates to the engine so a search walks its own grid.
 fn build_with(case: &Case, days: i64, grid: bool) -> Request {
     let day = Date::new(2027, 6, 16).expect("a fixture date");
     let base = utc(day, 9, 0);
@@ -332,7 +332,7 @@ fn add_records(request: &mut Request, case: &Case, base: Instant) {
 fn cap_rule(case: &Case) -> Rule {
     let (per, cap_zone) = match (case.scope, case.cap_zone) {
         // A pooled cap cannot read the participant zone; that is a validation
-        // error rather than a shape to probe.
+        // error rather than a shape to build.
         (CapPer::Pooled, 0 | 2) => (CapPer::Pooled, RuleZone::Event),
         (CapPer::Pooled, _) => (CapPer::Pooled, RuleZone::Named(zone("Asia/Tokyo"))),
         (CapPer::Each, 0) => (CapPer::Each, RuleZone::Event),
@@ -365,7 +365,7 @@ fn ranges_of(request: &Request) -> RequiredRanges {
     query.participants.clone_from(&request.participants);
     engine()
         .required_ranges(&query)
-        .expect("the probe query resolves")
+        .expect("the query resolves")
 }
 
 /// The same plan from a different search window: how a caller replans a
@@ -389,14 +389,14 @@ fn slot_answer(request: &Request, start: Instant) -> SlotAnswer {
             request,
             &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
         )
-        .expect("the probe request and proposal are valid");
+        .expect("the request and proposal are valid");
     (check.valid, check.reasons, check.flags, check.reserve)
 }
 
 fn answers(request: &Request) -> (usize, usize, String, Vec<SlotAnswer>) {
     let response = engine()
         .find_availability(request)
-        .expect("a valid probe request");
+        .expect("a valid request");
     let slots = request
         .goal
         .candidates
@@ -482,7 +482,7 @@ fn the_generated_cases_exercise_the_one_pass_divergence() {
 }
 
 // ---------------------------------------------------------------------------
-// The two scope probes for the fetch contract.
+// The two scope cases for the fetch contract.
 //
 // The hulls are planned from the request's own search window, so they do not
 // travel with a confirmation outside it: the contract says to replan. And the

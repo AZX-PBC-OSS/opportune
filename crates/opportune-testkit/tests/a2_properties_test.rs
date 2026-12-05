@@ -19,7 +19,7 @@ use opportune::reasons::ReasonCode;
 use opportune::time::{Instant, TimeZoneDatabase, Weekday};
 use opportune_testkit::a1::{BlockPlan, CapPlan, OccurrencePlan, RestPlan, RulePlan, RuleZonePlan};
 use opportune_testkit::a2::{
-    A2Case, A2Rule, compare_with_oracle, excluded_reasons, offered_starts,
+    A2Case, A2Rule, TermPlan, compare_with_oracle, excluded_reasons, offered_starts,
 };
 use opportune_testkit::fetch::key_closed_request;
 use opportune_testkit::generators::a2_case;
@@ -234,8 +234,92 @@ fn with_an_all_day_copy_of_an_occurrence(case: &A2Case) -> A2Case {
     variant
 }
 
+/// A case whose requirement names two hosts and whose only rules are two pooled
+/// caps sharing one ID on disjoint pools, each with its own limit and its own
+/// counted event.
+///
+/// The first pool is full at one event, the second has room for two: reading
+/// either pool's model for the other host flips that host's answer. A case with
+/// fewer than two hosts keeps the generated shape, where the general property
+/// already covers it.
+fn with_disjoint_pools_sharing_a_cap_id(case: &A2Case) -> A2Case {
+    let mut variant = case.clone();
+    let hosts: Vec<usize> = variant
+        .participants
+        .iter()
+        .enumerate()
+        .filter(|(_, participant)| participant.role == opportune::tags::Role::Host)
+        .map(|(index, _)| index)
+        .collect();
+    let Some(first) = hosts.first().copied() else {
+        return variant;
+    };
+    let Some(second) = hosts.get(1).copied() else {
+        return variant;
+    };
+
+    let start = variant.search.0;
+    let end = Instant::from_minutes(start.minutes() + 30).expect("the counted event is supported");
+    variant.grid = None;
+    variant.candidates = Some(vec![start]);
+    variant.part_tags = vec!["interview".to_owned()];
+    variant.terms = [first, second]
+        .iter()
+        .map(|index| TermPlan::Person(variant.participants[*index].id.clone()))
+        .collect();
+    variant.occurrences = [first, second]
+        .iter()
+        .enumerate()
+        .map(|(pool, index)| OccurrencePlan {
+            event_key: format!("pool-{pool}"),
+            span: (start, end),
+            tags: vec!["interview".to_owned()],
+            participants: vec![variant.participants[*index].id.clone()],
+        })
+        .collect();
+    variant.exclude_event_keys.clear();
+    // An empty calendar keeps the candidate clear of generated blocks, so the two
+    // caps are the only thing that can exclude it and nothing masks their answer.
+    for index in [first, second] {
+        variant.participants[index].calendar = Some(Vec::new());
+    }
+
+    let cap = |limit: u32, covered: usize| A2Rule {
+        plan: RulePlan::Cap(CapPlan {
+            id: "shared-pool".to_owned(),
+            count: vec!["interview".to_owned()],
+            measure: CapMeasure::Count,
+            limit,
+            period: CapPeriod::Day,
+            per: CapPer::Pooled,
+            zone: RuleZonePlan::Event,
+            week_starts: Weekday::Monday,
+            applies_to_host: true,
+            applies_to_part: true,
+        }),
+        who: variant
+            .participants
+            .iter()
+            .enumerate()
+            .map(|(index, _)| index == covered)
+            .collect(),
+        applies_to_part: true,
+    };
+    variant.rules = vec![cap(1, first), cap(3, second)];
+    variant
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn disjoint_pools_may_share_a_cap_id_in_both_models(case in a2_case()) {
+        // The oracle resolves a pooled cap's shared model through the rule's
+        // position, not its ID: keying by ID would hand the second pool the first
+        // pool's limit and usage, so the two models would disagree about the
+        // second host.
+        assert_engine_and_oracle_agree(&with_disjoint_pools_sharing_a_cap_id(&case))?;
+    }
 
     #[test]
     fn an_all_day_copy_of_an_occurrence_counts_the_same_in_both_models(case in a2_case()) {
@@ -474,7 +558,7 @@ fn the_generated_corpus_reaches_every_path_the_property_compares() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         answerable.get() >= 90,
@@ -538,7 +622,7 @@ fn the_generated_corpus_reaches_the_rest_paths() {
     let rest_reasons = Cell::new(0_u32);
     let add = |counter: &Cell<u32>, by: u32| counter.set(counter.get() + by);
 
-    // The same fixed sample as the probe above, so the rest paths are counted
+    // The same fixed sample as the property above, so the rest paths are counted
     // over a stable corpus.
     TestRunner::new_with_rng(
         Config::with_cases(512),
@@ -580,7 +664,7 @@ fn the_generated_corpus_reaches_the_rest_paths() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         generated_rule.get() >= 30,
@@ -678,7 +762,7 @@ fn the_generated_corpus_reaches_the_cap_paths() {
         }
         Ok(())
     })
-    .expect("the corpus shape probe runs");
+    .expect("the corpus shape property holds");
 
     assert!(
         generated_rule.get() >= 60,
@@ -961,7 +1045,7 @@ fn the_generated_corpus_exercises_exclude_event_keys() {
         }
         Ok(())
     })
-    .expect("the exclude_event_keys corpus probe runs");
+    .expect("the exclude_event_keys corpus property holds");
 
     assert!(
         empty.get() >= 50,

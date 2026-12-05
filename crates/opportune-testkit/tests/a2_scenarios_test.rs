@@ -128,7 +128,10 @@ fn assert_scenario(scenario: &MultiScenario) {
     // and reports the participant-level reason the search did.
     for (start, expected) in &scenario.excluded {
         let check = engine
-            .check_slot(&scenario.request, &proposal(*start, scenario.probe.clone()))
+            .check_slot(
+                &scenario.request,
+                &proposal(*start, scenario.check_assignment.clone()),
+            )
             .unwrap();
         assert!(
             !check.valid,

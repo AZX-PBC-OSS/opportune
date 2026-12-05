@@ -1,4 +1,4 @@
-//! Adversarial probes for structured reasons, `explain`, `check_slot` and the
+//! Adversarial cases for structured reasons, `explain`, `check_slot` and the
 //! single-part sugar: the assumptions a caller relies on that the behavioural
 //! suite does not pin.
 //!
@@ -554,7 +554,7 @@ fn check_slot_agrees_with_the_explanation_where_travel_and_clearance_judge_range
     for code in ["blocked", "travel", "clearance"] {
         assert!(
             seen.contains(&code),
-            "the probe exercises `{code}`: {seen:?}"
+            "the corpus exercises `{code}`: {seen:?}"
         );
     }
 }

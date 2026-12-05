@@ -537,7 +537,7 @@ mod schema {
 /// for a `tzdb_dir` engine would silently convert different calendars than the calls
 /// it replaced.
 ///
-/// Each conversion is probed with the recorded provider payload it is built for, so
+/// Each conversion is checked with the recorded provider payload it is built for, so
 /// the comparison covers the zone-bearing paths (an all-day span, a Windows name and
 /// a per-timestamp zone) rather than only the shape of the envelope.
 #[test]

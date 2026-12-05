@@ -208,11 +208,25 @@ pub struct Request {
     /// Assignments maximise the total, and a participant the map omits weighs
     /// zero.
     pub weights: BTreeMap<String, i32>,
-    /// The maximum number of offers to return, or `None` for the default.
+    /// The maximum number of offers to return, or `None` for the default. Zero
+    /// is a valid limit: the answer holds no offers, but it still reports the
+    /// whole window's date counts, warnings and exclusions, and its
+    /// [`Response::next_cursor`] resumes at the first bookable start.
     pub limit: Option<usize>,
     /// Whether to report why candidate starts were not offered, or `None` for no
     /// explanation at all.
     pub explain: Option<Explain>,
+    /// Where to resume the search: the opaque token a previous
+    /// [`Response::next_cursor`] returned, or `None` to start at the beginning of
+    /// the search window.
+    ///
+    /// A cursor continues the same search rather than narrowing it, so the
+    /// window, the candidate starts, [`Response::dates`], and the exclusions are
+    /// the ones the whole window produces, and the offers resume after the ones
+    /// already returned. Treat the token as opaque: it must be in this engine's
+    /// cursor format, and anything else is rejected with `invalid_cursor` at
+    /// `/cursor`.
+    pub cursor: Option<String>,
 }
 
 impl Request {
@@ -231,6 +245,7 @@ impl Request {
             weights: BTreeMap::new(),
             limit: None,
             explain: None,
+            cursor: None,
         }
     }
 
@@ -323,6 +338,14 @@ impl Request {
     #[must_use]
     pub fn with_explain(mut self, limit: usize) -> Self {
         self.explain = Some(Explain::new(limit));
+        self
+    }
+
+    /// The request resuming from `cursor`, the opaque token a previous
+    /// [`Response::next_cursor`] returned.
+    #[must_use]
+    pub fn with_cursor(mut self, cursor: impl Into<String>) -> Self {
+        self.cursor = Some(cursor.into());
         self
     }
 

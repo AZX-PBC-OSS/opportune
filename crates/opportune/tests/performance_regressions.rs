@@ -1351,11 +1351,11 @@ fn a_repeated_ids_selector_and_an_unmatched_when_agree_across_participants() {
 }
 
 /// Every host tied on weight with a term that has to dodge a singleton term for each
-/// of them: the tie-break probes the flow once per rejected candidate, so the first
+/// of them: the tie-break evaluates the flow once per rejected candidate, so the first
 /// term alone costs 63 solves, and each solve reuses the pooled graph instead of
 /// rebuilding one. The answer must still be the lexicographic optimum, and stable.
 #[test]
-fn a_wide_tied_assignment_probes_the_flow_in_reused_scratch_and_stays_exact() {
+fn a_wide_tied_assignment_evaluates_the_flow_in_reused_scratch_and_stays_exact() {
     const HOSTS: usize = 64;
     let engine = engine();
     let hosts: Vec<String> = (0..HOSTS).map(|index| format!("h{index:02}")).collect();
@@ -1393,7 +1393,7 @@ fn a_wide_tied_assignment_probes_the_flow_in_reused_scratch_and_stays_exact() {
     );
     assert!(
         elapsed < std::time::Duration::from_secs(2),
-        "a 64-host tied assignment must not rebuild its graph per probe: {elapsed:?}"
+        "a 64-host tied assignment must not rebuild its graph per evaluation: {elapsed:?}"
     );
 
     let again = engine

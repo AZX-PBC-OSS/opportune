@@ -1,5 +1,5 @@
 /**
- * The adoption bugs a Node/Bun service meets on its way in, pinned one per case.
+ * The integration bugs a Node/Bun service meets on its way in, pinned one per case.
  *
  * Each of these was a way for a correct-looking integration to be wrong without an
  * error: a cached answer projected into a document typed `Meta` with an `undefined`
@@ -17,7 +17,7 @@
  * Run against the built package:
  *
  * ```sh
- * make wasm && node --test crates/opportune-wasm/js/tests/adoption_fixes.test.mjs
+ * make wasm && node --test crates/opportune-wasm/js/tests/service_integration_guards.test.mjs
  * ```
  */
 
@@ -99,7 +99,7 @@ function thrown(call) {
  * selected by `package.json#imports`, which a bare `dist/` copy has no `#wasm` for.
  */
 async function damaged(damage, check) {
-  const dir = mkdtempSync(join(tmpdir(), "opportune-adoption-"));
+  const dir = mkdtempSync(join(tmpdir(), "opportune-service-guards-"));
   try {
     cpSync(DIST, join(dir, "dist"), { recursive: true });
     cpSync(join(PACKAGE, "package.json"), join(dir, "package.json"));

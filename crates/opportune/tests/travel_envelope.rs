@@ -1,17 +1,17 @@
-//! Probes for the request-wide travel envelope: three questions that reading the
-//! diff could not settle.
+//! Cases for the request-wide travel envelope: candidate limits, fetch closure,
+//! and the fixture geometry that makes the closure assertion discriminating.
 //!
-//! 1. The search now offers starts the part-wide envelope withheld, so a grid
-//!    search that produced exactly `max_candidate_starts` starts before can now
-//!    exceed the cap and be rejected. Pinned at a lowered cap (cheap) and at the
-//!    published default (the same arithmetic one order of magnitude up).
-//! 2. `judged_range` still pads by the part-wide envelope while `required_ranges`
-//!    now pads by the request-wide one. A part default of a week that every
-//!    request participant overrides to zero therefore leaves the judged range
-//!    days wider than the fetched hull. Probed with blocks in that difference and
-//!    a `rest` rule that excludes starts: the fetched (stripped) request must
-//!    answer exactly as the full one.
-//! 3. `range_edge_probes::an_overridden_fetch_envelope_preserves_rest_exclusions_after_stripping`
+//! 1. The search offers starts the part-wide envelope withholds, so a grid search
+//!    that produced exactly `max_candidate_starts` starts can exceed the cap and be
+//!    rejected. Pinned at a lowered cap (cheap) and at the published default (the
+//!    same arithmetic one order of magnitude up).
+//! 2. `judged_range` pads by the part-wide envelope while `required_ranges` pads by
+//!    the request-wide one. A part default of a week that every request participant
+//!    overrides to zero therefore leaves the judged range days wider than the
+//!    fetched hull. Exercised with blocks in that difference and a `rest` rule that
+//!    excludes starts: the fetched (stripped) request must answer exactly as the
+//!    full one.
+//! 3. `range_boundaries::an_overridden_fetch_envelope_preserves_rest_exclusions_after_stripping`
 //!    only discriminates if its older block lies between the two hulls, so that
 //!    geometry is pinned here against both hulls computed from the same fixture.
 
@@ -47,10 +47,9 @@ fn at(minutes: i64) -> Instant {
     Instant::from_minutes(minutes).unwrap()
 }
 
-/// A request whose only difference from `main`'s behaviour is the envelope the
-/// candidate walk reads: `before` is the part default and `override_before` is
-/// what the one participant asks for. On `origin/main` the envelope was
-/// `largest_before()`, the part-wide maximum, which equals the default here.
+/// A request with a part-wide travel default and one participant override. The
+/// candidate walk reads the request-wide envelope, so `override_before` controls
+/// the range; `before` is the default an unoverridden participant would use.
 fn minute_grid_request(
     default_before: Duration,
     override_before: Duration,
@@ -76,12 +75,11 @@ fn minute_grid_request(
 
 /// The candidate cap counts the starts the engine can actually offer. Narrowing
 /// the envelope to the request-wide travel stops withholding the starts an unused
-/// part default pushed off the front of the range, so a request that validated
-/// before can now exceed `max_candidate_starts` and be rejected outright.
+/// part default pushes off the front of the range, so an overridden request can
+/// exceed `max_candidate_starts` even when retaining the default stays within it.
 ///
 /// The control below is the same request with the participant keeping the part
-/// default — exactly the envelope `origin/main` computed — so the pair isolates
-/// the narrowing as the cause of the verdict flip.
+/// default, so the pair isolates the narrowing as the cause of the verdict flip.
 #[test]
 fn narrowing_the_envelope_flips_the_candidate_limit_verdict() {
     let engine = Engine::builder()
@@ -101,8 +99,8 @@ fn narrowing_the_envelope_flips_the_candidate_limit_verdict() {
         "the rejection is the candidate cap: {err}"
     );
 
-    // The participant keeping the default withholds the first minute only, which
-    // is what `origin/main` did for the overridden request too: ten starts, valid.
+    // The participant keeping the default withholds the first minute only: ten
+    // starts, valid.
     let withheld = minute_grid_request(default, default, 11);
     let response = engine
         .find_availability(&withheld)
@@ -116,8 +114,8 @@ fn narrowing_the_envelope_flips_the_candidate_limit_verdict() {
     assert_eq!(starts.first(), Some(&at(Instant::MIN.minutes() + 1)));
 
     // The same arithmetic at the published cap: a window of one more minute than
-    // the cap, and the minute the old envelope withheld was exactly the one that
-    // kept the count at the limit.
+    // the cap, while retaining the part default withholds one minute and keeps the
+    // count at the limit.
     let published = Engine::builder().build().unwrap();
     let at_the_cap = minute_grid_request(default, Duration::ZERO, 100_001);
     let err = published
@@ -146,7 +144,7 @@ fn occupied_overlaps(block: &Block, hull: Span) -> bool {
     start < hull.end().minutes() && hull.start().minutes() < end
 }
 
-/// The judged range stays part-wide while the fetched hull is now request-wide, so
+/// The judged range is part-wide while the fetched hull is request-wide, so
 /// a part default of a week every participant overrides to zero leaves the engine
 /// judging minutes the caller was never asked to fetch. Both answers must still
 /// match: the starts a search can offer have their occupied spans inside the
@@ -172,9 +170,9 @@ fn the_narrower_fetch_still_answers_for_the_untouched_wider_judged_range() {
     )];
 
     // `in_the_band` sits six and a half days before the window: inside the
-    // part-wide judged range and inside the hull the unused default used to widen,
-    // outside the request-wide hull. `late_before` is the evening activity a `rest`
-    // rule reads for a start on the window's first local date.
+    // part-wide judged range and the default-widened hull, outside the request-wide
+    // hull. `late_before` is the evening activity a `rest` rule reads for a start
+    // on the window's first local date.
     let in_the_band = block(
         at(day - 6 * 24 * 60 - 12 * 60),
         at(day - 6 * 24 * 60 - 11 * 60),
@@ -194,8 +192,7 @@ fn the_narrower_fetch_still_answers_for_the_untouched_wider_judged_range() {
         .with_rules(rules.clone());
     let ranges = engine.required_ranges(&query).unwrap();
 
-    // The scenario is the one the change describes: the hull is a whole day
-    // narrower than the part-wide envelope would have made it.
+    // The request-wide hull is a whole day narrower than the part-wide envelope.
     let mut wide_goal = goal.clone();
     wide_goal.parts[0].travel = Travel::new(week, week);
     let wide = engine
@@ -208,7 +205,7 @@ fn the_narrower_fetch_still_answers_for_the_untouched_wider_judged_range() {
     assert_eq!(
         ranges.calendar.start().minutes() - wide.calendar.start().minutes(),
         7 * 24 * 60,
-        "the unused default still widens the part-wide envelope by its own length"
+        "the unused default widens the part-wide envelope by its own length"
     );
 
     let full = engine.find_availability(&request).unwrap();
@@ -246,7 +243,7 @@ fn the_narrower_fetch_still_answers_for_the_untouched_wider_judged_range() {
 }
 
 /// The fixture in
-/// `range_edge_probes::an_overridden_fetch_envelope_preserves_rest_exclusions_after_stripping`
+/// `range_boundaries::an_overridden_fetch_envelope_preserves_rest_exclusions_after_stripping`
 /// is only discriminating if its older block lies in the one-day band between the
 /// two hulls: inside the default-inflated hull and outside the narrowed one. This
 /// pins that geometry — a block outside both hulls would let the fixture's

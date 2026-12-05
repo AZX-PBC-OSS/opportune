@@ -1411,6 +1411,13 @@
           "default": {},
           "description": "Named working calendars, by name."
         },
+        "cursor": {
+          "description": "The opaque cursor a previous answer's `next_cursor` returned, or absent to\nstart at the beginning of the search.\n\nA cursor continues the same search rather than narrowing it: the answer\nkeeps reporting the whole search window's dates, warnings and exclusions.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "exclude_event_keys": {
           "anyOf": [
             {
@@ -1441,7 +1448,7 @@
           "description": "What is being booked."
         },
         "limit": {
-          "description": "The maximum number of offers to return, or absent for the engine's default.",
+          "description": "The maximum number of offers to return, or absent for the engine's default.\n\nZero is a valid limit: the answer holds no offers, but still reports the\nwhole search window's date counts, warnings and exclusions, and its\n`next_cursor` resumes at the first bookable start.",
           "format": "uint64",
           "maximum": 18446744073709551615,
           "minimum": 0,
@@ -1617,6 +1624,13 @@
           "$ref": "#/$defs/Meta",
           "description": "The versions the answer was produced from."
         },
+        "next_cursor": {
+          "description": "The cursor that resumes the search after this page, or absent when the list\nis whole.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "offers": {
           "description": "The bookable times, in start order.",
           "items": {
@@ -1698,7 +1712,7 @@
           "description": "When bookings may not happen.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -1749,7 +1763,7 @@
           "description": "The gaps the new booking needs between meetings.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -1800,7 +1814,7 @@
           "description": "How soon and how far ahead a booking may start.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -1851,7 +1865,7 @@
           "description": "How statuses and tags affect availability.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -1902,7 +1916,7 @@
           "description": "A late finish blocks an early start.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -1953,7 +1967,7 @@
           "description": "A limit on how much of a period may be booked.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
               "type": "string"
             },
             "kind": {
@@ -2375,7 +2389,7 @@
       "description": "When bookings may happen.",
       "properties": {
         "id": {
-          "description": "The rule's ID, unique in the request.",
+          "description": "The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it.",
           "type": "string"
         },
         "kind": {

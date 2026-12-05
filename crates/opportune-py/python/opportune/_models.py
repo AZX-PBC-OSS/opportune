@@ -809,6 +809,12 @@ class Response(OpportuneModel):
         Field(description="Whether the explanation limit cut the exclusion list short."),
     ]
     meta: Annotated[Meta, Field(description="The versions the answer was produced from.")]
+    next_cursor: Annotated[
+        str | None,
+        Field(
+            description="The cursor that resumes the search after this page, or absent when the list\nis whole."
+        ),
+    ] = None
     offers: Annotated[list[Offer], Field(description="The bookable times, in start order.")]
     truncated: Annotated[bool, Field(description="Whether the offer limit cut the list short.")]
     warnings: Annotated[list[Diagnostic], Field(description="Request warnings.")]
@@ -944,6 +950,12 @@ class Request(OpportuneModel):
         dict[str, CalendarSpec] | None,
         Field(description="Named working calendars, by name.", validate_default=True),
     ] = {}
+    cursor: Annotated[
+        str | None,
+        Field(
+            description="The opaque cursor a previous answer's `next_cursor` returned, or absent to\nstart at the beginning of the search.\n\nA cursor continues the same search rather than narrowing it: the answer\nkeeps reporting the whole search window's dates, warnings and exclusions."
+        ),
+    ] = None
     exclude_event_keys: Annotated[
         list[str] | None,
         Field(
@@ -958,7 +970,7 @@ class Request(OpportuneModel):
     limit: Annotated[
         int | None,
         Field(
-            description="The maximum number of offers to return, or absent for the engine's default.",
+            description="The maximum number of offers to return, or absent for the engine's default.\n\nZero is a valid limit: the answer holds no offers, but still reports the\nwhole search window's date counts, warnings and exclusions, and its\n`next_cursor` resumes at the first bookable start.",
             ge=0,
             le=18446744073709551615,
         ),
@@ -998,7 +1010,12 @@ class BlackoutRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["blackout"]
     params: Annotated[BlackoutParams, Field(description="The blackout specification.")]
     when: Annotated[
@@ -1022,7 +1039,12 @@ class ClearanceRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["clearance"]
     params: Annotated[ClearanceParams, Field(description="The clearance parameters.")]
     when: Annotated[
@@ -1046,7 +1068,12 @@ class LeadTimeRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["lead_time"]
     params: Annotated[LeadTimeParams, Field(description="The lead-time parameters.")]
     when: Annotated[
@@ -1070,7 +1097,12 @@ class StatusPolicyRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["status_policy"]
     params: Annotated[StatusPolicyParams, Field(description="The policy parameters.")]
     when: Annotated[
@@ -1094,7 +1126,12 @@ class RestRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["rest"]
     params: Annotated[RestParams, Field(description="The rest parameters.")]
     when: Annotated[
@@ -1118,7 +1155,12 @@ class CapRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["cap"]
     params: Annotated[CapParams, Field(description="The cap parameters.")]
     when: Annotated[
@@ -1232,7 +1274,12 @@ class WindowRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. A rule whose `who` names explicit participant IDs may\nshare it with a rule whose explicit IDs are disjoint; a rule with no such\nbound claims the ID for every participant, so no other rule may use it."
+        ),
+    ]
     kind: Literal["window"]
     params: Annotated[WindowParams, Field(description="The window specification.")]
     when: Annotated[

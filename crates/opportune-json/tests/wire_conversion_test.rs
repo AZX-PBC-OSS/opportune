@@ -473,6 +473,60 @@ fn a_ranges_query_has_no_place_for_the_exclusion_list() {
     assert!(error.message().contains("exclude_event_keys"), "{error}");
 }
 
+/// The resume cursor reads the three spellings a document may use — absent, `null`
+/// and a token — and a request resuming from nothing writes no key, so a document
+/// from before the field existed is the document the engine answers.
+#[test]
+fn the_cursor_reads_absent_null_and_token_and_writes_only_when_named() {
+    let document = |cursor: &str| {
+        format!(
+            r#"{{ "now": "2027-03-09T15:00Z",
+                  "goal": {{ "parts": [{{ "duration": "30m",
+                                        "requirement": {{ "all": [{{ "person": "ana" }}] }} }}],
+                            "search_window": {HOUR}, "zone": "UTC" }}
+                  {cursor} }}"#
+        )
+    };
+
+    assert_eq!(
+        parse_request(&document("")).unwrap().cursor,
+        None,
+        "an absent cursor starts at the beginning"
+    );
+    assert_eq!(
+        parse_request(&document(r#", "cursor": null"#))
+            .unwrap()
+            .cursor,
+        None,
+        "an explicit null is the absent cursor"
+    );
+    // The wire reads a cursor opaquely: `/cursor` validation is the engine's, so
+    // any string is the token it spells here.
+    let token = "an-opaque-token";
+    let resuming = parse_request(&document(&format!(r#", "cursor": "{token}""#))).unwrap();
+    assert_eq!(
+        resuming.cursor.as_deref(),
+        Some(token),
+        "a token is the cursor it spells"
+    );
+    let written = to_json(&WireRequest::from(&resuming)).unwrap();
+    let value: Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        value["cursor"].as_str(),
+        Some(token),
+        "a domain request's cursor survives the reverse wire conversion: {value}"
+    );
+    assert_eq!(parse_request(&written).unwrap(), resuming);
+
+    let request = parse_request(&document("")).unwrap();
+    let value: Value =
+        serde_json::from_str(&to_json(&WireRequest::from(&request)).unwrap()).unwrap();
+    assert!(
+        value.get("cursor").is_none(),
+        "a request resuming from nothing writes no key: {value}"
+    );
+}
+
 /// An excluded event reaches the engine from a document: the same request, with and
 /// without the key, is a different answer, so the wire field the caller writes is
 /// the one the caps read.
@@ -1182,6 +1236,97 @@ fn a_response_round_trips_through_the_wire() {
     );
 }
 
+/// The cursor is the wire's whole pagination contract: a truncated answer writes the
+/// token that resumes it, and writing that token back as the request's `cursor`
+/// continues the search where the page stopped. Every page also reports the whole
+/// search window's dates, so a caller's histogram does not shrink with the page.
+#[cfg(feature = "bundled-tzdb")]
+#[test]
+fn the_wire_cursor_pages_a_truncated_search_and_resumes_where_it_stopped() {
+    let engine = Engine::builder()
+        .build()
+        .expect("the bundled database builds");
+    let document = r#"{
+      "now": "2027-03-09T15:00Z",
+      "goal": {
+        "parts": [{ "duration": "30m", "requirement": { "all": [{ "person": "ana" }] } }],
+        "search_window": ["2027-03-09T15:00Z", "2027-03-09T18:00Z"],
+        "zone": "UTC"
+      },
+      "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
+    }"#;
+    let answer = |request: &Value| -> Value {
+        serde_json::from_str(
+            &opportune_json::find_availability(&engine, &request.to_string())
+                .expect("the document is a request the engine answers"),
+        )
+        .expect("an answer is JSON")
+    };
+    let mut request: Value = serde_json::from_str(document).unwrap();
+
+    // The whole search first: the default limit does not cut it short, so it is the
+    // list every page below has to add up to.
+    let whole = answer(&request);
+    assert_eq!(whole["truncated"], Value::Bool(false));
+    assert!(
+        whole.get("next_cursor").is_none(),
+        "a whole answer writes no cursor: {whole}"
+    );
+    let starts = |answer: &Value| -> Vec<String> {
+        answer["offers"]
+            .as_array()
+            .expect("offers are a list")
+            .iter()
+            .map(|offer| {
+                offer["events"][0]["start"]
+                    .as_str()
+                    .expect("an event names its start")
+                    .to_owned()
+            })
+            .collect()
+    };
+    let all = starts(&whole);
+    assert_eq!(all.len(), 6, "the window offers six half-hour starts");
+
+    // Page through the same search two offers at a time, handing each answer's
+    // `next_cursor` straight back as the request's `cursor`.
+    request["limit"] = Value::from(2);
+    let mut paged: Vec<String> = Vec::new();
+    loop {
+        let page = answer(&request);
+        paged.extend(starts(&page));
+        assert_eq!(
+            page["dates"], whole["dates"],
+            "every page reports the whole search window's dates"
+        );
+        assert_eq!(page["warnings"], whole["warnings"], "and its warnings");
+        // The document is also the answer type read back, so a client that deserializes
+        // the page rather than parsing it holds the same token.
+        let read_back: opportune_json::WireResponse =
+            serde_json::from_value(page.clone()).expect("a page reads back as the answer type");
+        assert_eq!(
+            read_back.next_cursor.as_deref(),
+            page["next_cursor"].as_str(),
+            "the answer type reads the cursor the document wrote"
+        );
+        let Some(token) = page.get("next_cursor") else {
+            assert_eq!(page["truncated"], Value::Bool(false));
+            break;
+        };
+        assert_eq!(
+            page["truncated"],
+            Value::Bool(true),
+            "only a truncated page names the next one"
+        );
+        request["cursor"] = token.clone();
+        assert!(
+            paged.len() < all.len(),
+            "the cursor stopped advancing at {paged:?}"
+        );
+    }
+    assert_eq!(paged, all, "the pages are the unpaginated answer");
+}
+
 /// The answer types accept a field they do not name, so a service reading a newer
 /// engine's additive field still deserializes instead of failing on a document it
 /// did nothing wrong to receive. The request types keep refusing an unknown key,
@@ -1291,6 +1436,7 @@ fn every_answer_type_reads_a_field_a_newer_engine_added() {
             offers: 1,
         }],
         truncated: false,
+        next_cursor: None,
         excluded: vec![WireExcluded {
             start: "2027-03-09T15:45Z".to_owned(),
             part: "main".to_owned(),

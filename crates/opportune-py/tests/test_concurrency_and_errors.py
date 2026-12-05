@@ -1277,6 +1277,7 @@ def test_required_ranges_reads_a_request_as_its_query() -> None:
     """
     engine = Engine()
     request = _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z"))
+    request.cursor = "resume-token"
     query = RangesQuery(
         now=request.now,
         goal=request.goal,
@@ -1294,6 +1295,7 @@ def test_required_ranges_reads_a_request_as_its_query() -> None:
             "limit": 5,
             "weights": {"ana": 2},
             "exclude_event_keys": ["existing-booking"],
+            "cursor": "resume-token",
         }
     )
 

@@ -547,7 +547,7 @@ fn the_generated_corpus_exercises_exclude_event_keys() {
         }
         Ok(())
     })
-    .expect("the exclude_event_keys corpus probe runs");
+    .expect("the exclude_event_keys corpus property holds");
 
     assert!(
         empty.get() >= 80,

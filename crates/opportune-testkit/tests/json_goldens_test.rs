@@ -407,6 +407,13 @@ fn the_corpus_pins_both_truncations() {
         Some(2),
         "the answer carries exactly the offers the limit allows"
     );
+    assert!(
+        offers["next_cursor"]
+            .as_str()
+            .is_some_and(|cursor| !cursor.is_empty()),
+        "the truncated answer names the cursor that resumes it: {}",
+        offers["next_cursor"],
+    );
 
     let explanations = by_id("truncated-explanations");
     assert_eq!(
@@ -431,6 +438,31 @@ fn the_corpus_pins_the_bundled_time_zone_database() {
             Some(database().version()),
             "{} was written for another time zone database; re-run the golden exporter",
             path.display()
+        );
+    }
+}
+
+/// A cursor belongs to a truncated answer and to no other: `next_cursor` is written
+/// only when the offer limit cut the list short, so every whole answer in the corpus
+/// is the exact document the wire layer wrote before the field existed.
+///
+/// The runner compares each file byte for byte, so a corpus regenerated after the
+/// field stopped being conditional would agree with itself and go on passing. This
+/// is the assertion that keeps the additive-compatibility claim pinned in the corpus
+/// rather than only in the wire layer's own tests.
+#[test]
+fn the_corpus_carries_a_cursor_exactly_when_an_answer_is_truncated() {
+    for (path, golden) in committed() {
+        let response: serde_json::Value = serde_json::from_str(&golden.response)
+            .unwrap_or_else(|error| panic!("{} is not JSON: {error}", path.display()));
+        let truncated = response["truncated"]
+            .as_bool()
+            .unwrap_or_else(|| panic!("{}: the answer names no truncation", path.display()));
+        assert_eq!(
+            response.get("next_cursor").is_some(),
+            truncated,
+            "{}: a whole answer writes no `next_cursor` and a truncated one writes its resume point",
+            path.display(),
         );
     }
 }

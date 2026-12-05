@@ -1,11 +1,11 @@
 # Recipes
 
-Nine worked scenarios, from a one-person booking link to a traveling field
-engineer, a provider-fed enterprise deployment, and the three-tier policies,
-team-and-room requests and weighted panel reschedules an enterprise adopter
-assembles from them. Each one is a complete request
-and the answer it produces, so it can be pasted into a service and changed one
-field at a time. Every block is self-contained: the small `utc` helper that builds
+Eleven worked scenarios — from a one-person booking link to a traveling field
+engineer and a provider-fed enterprise deployment, through the three-tier
+policies, team-and-room requests and weighted panel reschedules an enterprise
+adopter assembles, to paged shortlists and shared rule IDs. Each one is a
+complete request and the answer it produces, so it can be pasted into a service
+and changed one field at a time. Every block is self-contained: the small `utc` helper that builds
 a UTC instant with `Instant::from_utc` is repeated in each recipe rather than
 shared, so a block never depends on another block's preamble.
 
@@ -30,7 +30,7 @@ the JSON Schema; the preset and sugar helpers take `camelCase` options
 generated models are aliased so `Meta.schema_` is the field while `schema` is the
 wire key.
 
-The nine scenarios are followed by [integration notes](#integration-notes) on the
+The eleven scenarios are followed by [integration notes](#integration-notes) on the
 engine boundary: confirming a proposal, weighting a round-robin pool, counting a
 shared event once, and one engine per limit profile. The [v1 product
 model](#before-you-build-v1-product-model) lists the shapes every recipe uses.
@@ -2660,6 +2660,512 @@ if (offerAssignedHosts(moved).join() !== "dana,ana,cy") {
 const confirmed = engine.checkSlot(request(["evt_move"]), offerToProposal(moved));
 if (!confirmed.valid) throw new Error("the moved slot no longer confirms");
 console.log(starts(after.offers), confirmed.valid);
+```
+
+## Paging through a long shortlist
+
+A booking page that offers three times at a time, then the next three, and so
+on. The answer's `next_cursor` is the resume point: pass it back as `cursor` and
+the next page continues the same search, so every page reports the whole
+window's `dates` for a date picker, and the pages concatenate to the unpaginated
+answer. `limit: 0` is the preview: no offers, the same date counts, and a cursor
+that resumes at the first bookable start.
+
+### Rust
+
+```rust
+// Reading a long shortlist one page at a time, without narrowing the search.
+
+use opportune::Engine;
+use opportune::model::{Goal, Participant, Request, Requirement, Span, Term};
+use opportune::time::{Date, Duration, Instant, TimeOfDay, ZoneName};
+
+/// The UTC instant of a civil date and time, for readable request data.
+fn utc(date: (i16, i8, i8), clock: (u8, u8)) -> Instant {
+    Instant::from_utc(
+        Date::new(date.0, date.1, date.2).expect("a valid civil date"),
+        TimeOfDay::new(clock.0, clock.1).expect("a valid time of day"),
+    )
+    .expect("UTC has no transitions")
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let zone = ZoneName::utc();
+    let window = Span::new(utc((2027, 6, 14), (0, 0)), utc((2027, 6, 16), (0, 0)))?;
+    let mut request = Request::new(
+        utc((2027, 6, 13), (0, 0)),
+        Goal::single(
+            zone.clone(),
+            window,
+            Duration::from_minutes(30),
+            Requirement::new(vec![Term::person("ana")]),
+        ),
+    );
+    request
+        .participants
+        .push(Participant::new("ana", zone).with_calendar(vec![]));
+
+    let engine = Engine::builder().build()?;
+    let whole = engine.find_availability(&request)?;
+    assert!(!whole.truncated, "the default limit keeps this shortlist whole");
+    assert_eq!(whole.next_cursor, None, "a whole answer names no cursor");
+
+    let mut collected = Vec::new();
+    let mut cursor = None;
+    loop {
+        let mut page_request = request.clone();
+        page_request.limit = Some(3);
+        page_request.cursor = cursor.take();
+        let page = engine.find_availability(&page_request)?;
+        // A page is a page of the same search, not a narrower one: the date counts
+        // a picker renders are the whole window's on every page.
+        assert_eq!(page.dates, whole.dates, "every page reports the whole window");
+        collected.extend(
+            page.offers
+                .iter()
+                .map(|offer| offer.start().expect("an offer has an event")),
+        );
+        let Some(next) = page.next_cursor else {
+            assert!(!page.truncated, "the page that ends the search is whole");
+            break;
+        };
+        assert!(page.truncated, "only a truncated page names the next one");
+        cursor = Some(next);
+    }
+    let whole_starts: Vec<Instant> = whole
+        .offers
+        .iter()
+        .map(|offer| offer.start().expect("an offer has an event"))
+        .collect();
+    assert_eq!(collected, whole_starts, "the pages are the unpaginated answer");
+
+    // `limit: 0` is the preview: no offers, the same date counts, and a cursor
+    // that resumes inclusively at the first bookable start.
+    let mut preview_request = request.clone();
+    preview_request.limit = Some(0);
+    let preview = engine.find_availability(&preview_request)?;
+    assert!(preview.offers.is_empty());
+    assert!(preview.truncated);
+    assert_eq!(preview.dates, whole.dates);
+    let mut resume_request = request.clone();
+    resume_request.limit = Some(1);
+    resume_request.cursor.clone_from(&preview.next_cursor);
+    let first = engine.find_availability(&resume_request)?;
+    assert_eq!(first.offers, whole.offers[..1].to_vec());
+
+    // A token that is not canonical is the request's own finding, at the field
+    // the caller sent, and the search never starts.
+    let mut rejected = request.clone();
+    rejected.cursor = Some("not-a-cursor".to_owned());
+    let diagnostics = engine.validate(&rejected);
+    let finding = diagnostics
+        .errors
+        .iter()
+        .find(|finding| finding.code() == "invalid_cursor")
+        .ok_or("the invalid cursor is reported")?;
+    assert_eq!(finding.path(), Some("/cursor"));
+    Ok(())
+}
+```
+
+### Python
+
+<!-- snippet: pagination-python -->
+```python
+import opportune
+
+request = opportune.Request(
+    now="2027-06-13T00:00Z",
+    goal=opportune.single_goal(
+        "30m",
+        opportune.Requirement(all=[opportune.person("ana")]),
+        zone="UTC",
+        search_window=("2027-06-14T00:00Z", "2027-06-16T00:00Z"),
+    ),
+    participants=[opportune.Participant(id="ana", zone="UTC", calendar=[])],
+)
+
+engine = opportune.Engine()
+whole = engine.find_availability(request)
+assert not whole.truncated and whole.next_cursor is None
+
+collected: list[str] = []
+page = engine.find_availability(opportune.with_updates(request, limit=3))
+while True:
+    assert page.dates == whole.dates, "every page reports the whole window"
+    collected.extend(opportune.offer_start(offer) for offer in page.offers)
+    if page.next_cursor is None:
+        assert not page.truncated, "the page that ends the search is whole"
+        break
+    assert page.truncated, "only a truncated page names the next one"
+    page = engine.find_availability(
+        opportune.with_updates(request, limit=3, cursor=page.next_cursor)
+    )
+assert collected == [opportune.offer_start(offer) for offer in whole.offers]
+
+preview = engine.find_availability(opportune.with_updates(request, limit=0))
+assert not preview.offers and preview.truncated and preview.dates == whole.dates
+first = engine.find_availability(
+    opportune.with_updates(request, limit=1, cursor=preview.next_cursor)
+)
+assert opportune.offer_start(first.offers[0]) == collected[0]
+
+rejected = engine.validate(opportune.with_updates(request, cursor="not-a-cursor"))
+assert [(finding.code, finding.path) for finding in rejected.errors] == [
+    ("invalid_cursor", "/cursor")
+]
+```
+
+A FastAPI route forwards the same pages: `public_response` keeps `next_cursor`
+for a visitor, and `find_availability_json` hands on the engine's own document.
+
+### TypeScript
+
+<!-- snippet: pagination-ts -->
+```ts
+import { Engine, offerStart, person, singleGoal } from "opportune";
+import type { Request } from "opportune";
+
+const request: Request = {
+  now: "2027-06-13T00:00Z",
+  goal: singleGoal("30m", { all: [person("ana")] }, {
+    zone: "UTC",
+    searchWindow: ["2027-06-14T00:00Z", "2027-06-16T00:00Z"],
+  }),
+  participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+};
+
+using engine = new Engine();
+const whole = engine.findAvailability(request);
+if (whole.truncated || whole.next_cursor !== undefined) {
+  throw new Error("the default limit keeps this shortlist whole");
+}
+
+const collected: string[] = [];
+let page = engine.findAvailability({ ...request, limit: 3 });
+for (;;) {
+  if (JSON.stringify(page.dates) !== JSON.stringify(whole.dates)) {
+    throw new Error("a page narrowed the whole window's date counts");
+  }
+  collected.push(...page.offers.map(offerStart));
+  if (page.next_cursor === undefined) {
+    if (page.truncated) throw new Error("a truncated page named no next cursor");
+    break;
+  }
+  if (!page.truncated) throw new Error("a whole page named a next cursor");
+  page = engine.findAvailability({ ...request, limit: 3, cursor: page.next_cursor });
+}
+if (collected.join() !== whole.offers.map(offerStart).join()) {
+  throw new Error("the pages are not the unpaginated answer");
+}
+
+const preview = engine.findAvailability({ ...request, limit: 0 });
+if (preview.offers.length !== 0 || !preview.truncated) {
+  throw new Error("a zero limit is a preview of the whole window");
+}
+const previewCursor = preview.next_cursor;
+if (previewCursor == null) throw new Error("the preview named no resume point");
+const first = engine.findAvailability({ ...request, limit: 1, cursor: previewCursor });
+const [firstOffer] = first.offers;
+if (firstOffer === undefined || offerStart(firstOffer) !== collected[0]) {
+  throw new Error("the preview cursor did not resume at the first bookable start");
+}
+
+const rejected = engine.validate({ ...request, cursor: "not-a-cursor" });
+const finding = rejected.errors[0];
+if (finding?.code !== "invalid_cursor" || finding.path !== "/cursor") {
+  throw new Error("the invalid cursor was not reported at the field it was sent in");
+}
+console.log(collected.length, finding.code);
+```
+
+## Two hosts with the same rule IDs
+
+Alice and Bob each have their own working hours, and the booking needs both. Both
+rules are called `hours`: an explicit `{ ids: [...] }` bound makes the two scopes
+disjoint, so the ID is theirs to share, each host is judged only by their own
+rules, and a reason cites the unprefixed `hours` beside the participant it applies
+to. A `who` that names no participant IDs is pool-wide and cannot share the ID at
+all, and a second `hours` inside an already-claimed scope is `rule_id_duplicate`
+at `/rules/{index}/id` however that scope was written.
+
+### Rust
+
+```rust
+// Two hosts with the same local rule IDs, each judged by their own rules.
+
+use opportune::Engine;
+use opportune::model::{
+    Explain, Goal, Participant, Proposal, ProposalEvent, Request, Requirement, Rule, Span, Term,
+};
+use opportune::presets;
+use opportune::reasons::ReasonCode;
+use opportune::tags::Selector;
+use opportune::time::{
+    Date, Duration, Instant, RuleZone, TimeOfDay, WallEnd, Weekday, Weekdays, ZoneName,
+};
+
+/// The UTC instant of a civil date and time, for readable request data.
+fn utc(date: (i16, i8, i8), clock: (u8, u8)) -> Instant {
+    Instant::from_utc(
+        Date::new(date.0, date.1, date.2).expect("a valid civil date"),
+        TimeOfDay::new(clock.0, clock.1).expect("a valid time of day"),
+    )
+    .expect("UTC has no transitions")
+}
+
+/// The `hours` window rule, before it is scoped to its participants.
+fn hours(from: u8, to: u8) -> Result<Rule, Box<dyn std::error::Error>> {
+    Ok(presets::business_hours(
+        RuleZone::Participant,
+        Weekdays::single(Weekday::Monday),
+        TimeOfDay::new(from, 0)?,
+        WallEnd::Time(TimeOfDay::new(to, 0)?),
+    )?
+    .with_id("hours"))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let zone = ZoneName::utc();
+    let window = Span::new(utc((2027, 6, 14), (8, 0)), utc((2027, 6, 14), (12, 0)))?;
+    let mut request = Request::new(
+        utc((2027, 6, 14), (0, 0)),
+        Goal::single(
+            zone.clone(),
+            window,
+            Duration::from_minutes(30),
+            Requirement::new(vec![Term::person("alice"), Term::person("bob")]),
+        ),
+    );
+    request.participants = vec![
+        Participant::new("alice", zone.clone()).with_calendar(vec![]),
+        Participant::new("bob", zone.clone()).with_calendar(vec![]),
+    ];
+    request.explain = Some(Explain::new(10_000));
+
+    // The same ID on both rules: Alice's is bounded by replacing `who` with an ID
+    // set, Bob's by narrowing the preset's default host selector to one.
+    request
+        .rules
+        .push(hours(9, 11)?.with_who(Selector::ids(["alice"])));
+    request
+        .rules
+        .push(hours(10, 12)?.and_who(Selector::ids(["bob"])));
+
+    let engine = Engine::builder().build()?;
+    assert!(
+        engine.validate(&request).is_valid(),
+        "disjoint explicit ID sets may share the ID"
+    );
+    let response = engine.find_availability(&request)?;
+
+    let starts: Vec<Instant> = response
+        .offers
+        .iter()
+        .filter_map(opportune::Offer::start)
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            utc((2027, 6, 14), (10, 0)),
+            utc((2027, 6, 14), (10, 30))
+        ],
+        "only the hours both hosts work are bookable"
+    );
+
+    // 09:00 is inside Alice's hours and outside Bob's, and the reason cites the
+    // shared, unprefixed ID beside the participant whose own rule closed it.
+    let nine = utc((2027, 6, 14), (9, 0));
+    let excluded = response
+        .excluded
+        .iter()
+        .find(|entry| entry.start == nine)
+        .ok_or("09:00 is excluded")?;
+    let bob = excluded
+        .reasons
+        .iter()
+        .find(|reason| reason.participant.as_deref() == Some("bob"))
+        .ok_or("Bob's own hours close 09:00")?;
+    assert_eq!(bob.code, ReasonCode::OutsideWindow);
+    assert_eq!(bob.rule.as_deref(), Some("hours"));
+
+    // Confirmation cites the same ID for the same participant.
+    let proposal = Proposal {
+        events: vec![ProposalEvent {
+            part: "main".to_owned(),
+            start: nine,
+            assignment: vec![vec!["alice".to_owned()], vec!["bob".to_owned()]],
+        }],
+    };
+    let check = engine.check_slot(&request, &proposal)?;
+    assert!(!check.valid);
+    assert!(check.reasons.iter().any(|reason| {
+        reason.participant.as_deref() == Some("bob")
+            && reason.code == ReasonCode::OutsideWindow
+            && reason.rule.as_deref() == Some("hours")
+    }));
+
+    // A second `hours` inside Bob's scope overlaps the first and is refused.
+    let mut overlapping = request.clone();
+    overlapping
+        .rules
+        .push(hours(10, 12)?.and_who(Selector::ids(["bob"])));
+    let duplicate = engine
+        .validate(&overlapping)
+        .errors
+        .into_iter()
+        .find(|finding| finding.code() == "rule_id_duplicate")
+        .ok_or("the overlapping scope is refused")?;
+    assert_eq!(duplicate.path(), Some("/rules/2/id"));
+    Ok(())
+}
+```
+
+### Python
+
+<!-- snippet: scoped-rule-ids-python -->
+```python
+import opportune
+
+
+def hours(start: str, end: str, participant: str) -> opportune.Rule:
+    return opportune.and_who(
+        opportune.presets.business_hours("mon", f"{start}-{end}", rule_id="hours"),
+        {"ids": [participant]},
+    )
+
+
+request = opportune.Request(
+    now="2027-06-14T00:00Z",
+    goal=opportune.single_goal(
+        "30m",
+        opportune.Requirement(all=[opportune.person("alice"), opportune.person("bob")]),
+        zone="UTC",
+        search_window=("2027-06-14T08:00Z", "2027-06-14T12:00Z"),
+    ),
+    participants=[
+        opportune.Participant(id="alice", zone="UTC", calendar=[]),
+        opportune.Participant(id="bob", zone="UTC", calendar=[]),
+    ],
+    rules=[hours("09:00", "11:00", "alice"), hours("10:00", "12:00", "bob")],
+    explain=opportune.Explain(limit=10_000),
+)
+
+engine = opportune.Engine()
+assert engine.validate(request).errors == [], "disjoint ID sets may share the ID"
+answer = engine.find_availability(request)
+assert [opportune.offer_start(offer) for offer in answer.offers] == [
+    "2027-06-14T10:00Z",
+    "2027-06-14T10:30Z",
+]
+
+excluded = next(
+    entry for entry in answer.excluded if entry.start == "2027-06-14T09:00Z"
+)
+bob = next(reason for reason in excluded.reasons if reason.participant == "bob")
+assert (bob.code, bob.rule) == ("outside_window", "hours")
+
+proposal = opportune.Proposal(
+    events=[
+        opportune.ProposalEvent(
+            part="main",
+            start="2027-06-14T09:00Z",
+            assignment=[["alice"], ["bob"]],
+        )
+    ]
+)
+refused = engine.check_slot(request, proposal)
+assert not refused.valid
+assert any(
+    (reason.participant, reason.code, reason.rule) == ("bob", "outside_window", "hours")
+    for reason in refused.reasons
+)
+
+overlapping = opportune.with_updates(
+    request, rules=[*(request.rules or []), hours("10:00", "12:00", "bob")]
+)
+duplicate = next(
+    finding
+    for finding in engine.validate(overlapping).errors
+    if finding.code == "rule_id_duplicate"
+)
+assert duplicate.path == "/rules/2/id"
+```
+
+### TypeScript
+
+<!-- snippet: scoped-rule-ids-ts -->
+```ts
+import {
+  Engine, andWho, businessHours, offerStart, person, singleGoal,
+} from "opportune";
+import type { Request, Rule } from "opportune";
+
+const hours = (start: string, end: string, participant: string): Rule =>
+  andWho(businessHours("mon", `${start}-${end}`, { ruleId: "hours" }), {
+    ids: [participant],
+  });
+
+const request: Request = {
+  now: "2027-06-14T00:00Z",
+  goal: singleGoal("30m", { all: [person("alice"), person("bob")] }, {
+    zone: "UTC",
+    searchWindow: ["2027-06-14T08:00Z", "2027-06-14T12:00Z"],
+  }),
+  participants: [
+    { id: "alice", zone: "UTC", calendar: [] },
+    { id: "bob", zone: "UTC", calendar: [] },
+  ],
+  rules: [hours("09:00", "11:00", "alice"), hours("10:00", "12:00", "bob")],
+  explain: { limit: 10_000 },
+};
+
+using engine = new Engine();
+if (engine.validate(request).errors.length !== 0) {
+  throw new Error("disjoint explicit ID sets may share the ID");
+}
+const answer = engine.findAvailability(request);
+const starts = answer.offers.map(offerStart);
+if (starts.join() !== ["2027-06-14T10:00Z", "2027-06-14T10:30Z"].join()) {
+  throw new Error("only the hours both hosts work are bookable");
+}
+
+const excluded = answer.excluded.find((entry) => entry.start === "2027-06-14T09:00Z");
+const bob = excluded?.reasons.find((reason) => reason.participant === "bob");
+if (bob?.code !== "outside_window" || bob.rule !== "hours") {
+  throw new Error("Bob's own hours did not close 09:00 under the shared ID");
+}
+
+const refused = engine.checkSlot(request, {
+  events: [{
+    part: "main",
+    start: "2027-06-14T09:00Z",
+    assignment: [["alice"], ["bob"]],
+  }],
+});
+if (
+  refused.valid ||
+  !refused.reasons.some(
+    (reason) =>
+      reason.participant === "bob" &&
+      reason.code === "outside_window" &&
+      reason.rule === "hours",
+  )
+) {
+  throw new Error("the confirmation did not cite Bob's own rule");
+}
+
+const overlapping: Request = {
+  ...request,
+  rules: [...(request.rules ?? []), hours("10:00", "12:00", "bob")],
+};
+const duplicate = engine
+  .validate(overlapping)
+  .errors.find((finding) => finding.code === "rule_id_duplicate");
+if (duplicate?.path !== "/rules/2/id") {
+  throw new Error("an overlapping scope was allowed to reuse the ID");
+}
+console.log(starts, duplicate.code);
 ```
 
 ## Graph and Google provider payloads

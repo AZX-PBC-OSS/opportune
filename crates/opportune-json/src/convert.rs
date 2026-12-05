@@ -87,6 +87,7 @@ pub(crate) fn request(wire: &WireRequest) -> Result<Request, JsonError> {
     request.explain = wire
         .explain
         .map(|explain| Explain::new(count_as_usize(explain.limit)));
+    request.cursor.clone_from(&wire.cursor);
     Ok(request)
 }
 
@@ -1079,6 +1080,7 @@ impl From<&Request> for WireRequest {
             explain: request.explain.map(|explain| WireExplain {
                 limit: count_as_u64(explain.limit),
             }),
+            cursor: request.cursor.clone(),
         }
     }
 }
@@ -1524,6 +1526,7 @@ impl From<&Response> for WireResponse {
             offers: response.offers.iter().map(WireOffer::from).collect(),
             dates: response.dates.iter().map(WireDateCount::from).collect(),
             truncated: response.truncated,
+            next_cursor: response.next_cursor.clone(),
             excluded: response.excluded.iter().map(WireExcluded::from).collect(),
             excluded_truncated: response.excluded_truncated,
             warnings: response.warnings.iter().map(WireDiagnostic::from).collect(),

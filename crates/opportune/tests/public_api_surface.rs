@@ -1,12 +1,12 @@
-//! Adversarial probes for the public surface a downstream crate builds against.
+//! Adversarial cases for the public surface a downstream crate builds against.
 //!
-//! Each probe targets one assumption an external caller makes about this crate's
+//! Each case targets one assumption an external caller makes about this crate's
 //! own public surface: that a non-exhaustive enum is still constructible outside
 //! the crate, that the types an embedding service's runtime shares across tasks
 //! carry the traits it needs, and that the sugar the crate documents is reachable
 //! from `opportune::model` alone. It is compiled against the crate's public API
 //! exactly as an external caller sees it; the rounding constructors' range
-//! behaviour is probed in `time_contract.rs`, which reaches them the same way.
+//! behaviour is exercised in `time_contract.rs`, which reaches them the same way.
 
 use opportune::model::{
     CapPer, CapPeriod, Goal, Part, Participant, Requirement, Role, Rule, RuleKind, SCHEMA_VERSION,

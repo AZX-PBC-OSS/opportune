@@ -159,10 +159,10 @@ pub fn assign(terms: &[Term<'_>]) -> Option<Assignment> {
     let mut used = vec![false; instance.hosts.len()];
     let mut scratch = FlowScratch::default();
     let best = instance.solve_flow(&eligible, &demands, &used, &mut scratch)?;
-    // The tie-break holds the witness here, and every probe writes into the
-    // scratch instead: a rejected probe must not disturb the assignment the loop
+    // The tie-break holds the witness here, and every trial writes into the
+    // scratch instead: a rejected trial must not disturb the assignment the loop
     // is treating as optimal, and a swap on acceptance keeps both buffers'
-    // allocations for the next probe.
+    // allocations for the next trial.
     let mut witness = std::mem::take(&mut scratch.witness);
 
     let mut remaining = demands;
@@ -308,7 +308,7 @@ impl<'a> Instance<'a> {
     /// One witness assignment is left in [`FlowScratch::witness`] — per term, the
     /// host numbers the optimal flow assigned, ascending — so tie-breaking can
     /// confirm an already-assigned candidate without re-solving. Every buffer the
-    /// solve needs comes from `scratch`, so a tie-break probe reuses the previous
+    /// solve needs comes from `scratch`, so a tie-break trial reuses the previous
     /// solve's allocations instead of building them again.
     fn solve_flow(
         &self,
@@ -433,12 +433,12 @@ impl<'a> Instance<'a> {
 }
 
 /// Every buffer one flow solve reuses: the residual graph, the host compaction
-/// and potentials of the probe, and the witness assignment it finds.
+/// and potentials of the trial, and the witness assignment it finds.
 ///
 /// One `FlowScratch` lives for a whole [`assign`], so the tie-breaking loop's
-/// probes reuse the first solve's allocations instead of rebuilding a graph per
+/// trials reuse the first solve's allocations instead of rebuilding a graph per
 /// candidate. The tie-break holds its own witness buffer and swaps it with
-/// [`Self::witness`] on acceptance, so a rejected probe cannot disturb the
+/// [`Self::witness`] on acceptance, so a rejected trial cannot disturb the
 /// assignment the loop is still holding.
 #[derive(Default)]
 struct FlowScratch {
@@ -463,7 +463,7 @@ const FAR: i64 = i64::MAX / 4;
 ///
 /// [`Flow::reset`] rewinds the graph to an empty one with room for `nodes` and
 /// keeps every allocation — adjacency lists are cleared rather than dropped,
-/// which is what makes a tie-break probe cheap.
+/// which is what makes a tie-break trial cheap.
 #[derive(Default)]
 struct Flow {
     /// The residual edges, each forward edge immediately followed by its reverse.
@@ -734,7 +734,7 @@ mod tests {
         // list to three. The optimal flow hands the first term `hb` and the second
         // `ha` and `hc`, so the first term's scan starts at `ha` — a host the
         // witness does not hold — and pinning it is still optimal. The loop has to
-        // take that probe's witness before it settles on `ha`, then `hc` and `hd`.
+        // take that trial's witness before it settles on `ha`, then `hc` and `hd`.
         let pool = [
             ("ha", 0),
             ("hb", 0),

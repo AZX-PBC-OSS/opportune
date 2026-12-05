@@ -1,4 +1,4 @@
-//! Adversarial probes over the wire layer's edges: a document arriving at a
+//! Adversarial cases over the wire layer's edges: a document arriving at a
 //! trust boundary must be rejected rather than silently reinterpreted, must never
 //! abort the process, and must survive the wire round trip when it is accepted.
 //!
@@ -952,7 +952,7 @@ fn a_signed_digit_is_neither_a_date_nor_a_time() {
 /// points its caller at the value to fix, and a pointer that names the whole list
 /// is a pointer the caller cannot act on.
 ///
-/// Each shape a defaulted field takes is probed — a list of objects, a list of
+/// Each shape a defaulted field takes is checked — a list of objects, a list of
 /// strings inside one of those objects, a map of numbers, and a map of objects
 /// inside a defaulted map — because the tracking has to survive the wrapper at
 /// every one of them, not only the first.

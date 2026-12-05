@@ -174,7 +174,7 @@ fn the_default_limits_document_is_the_one_the_engine_reads() {
     assert_eq!(limits["max_search_window_days"], 92);
     assert_eq!(limits["max_candidate_starts"], 100_000);
     assert_eq!(limits["max_explain_limit"], 10_000);
-    assert_eq!(limits["max_rules"], 500);
+    assert_eq!(limits["max_rules"], 2_500);
     assert_eq!(limits["max_occurrences"], 50_000);
     assert_eq!(limits["max_requirement_slots"], 64);
     assert_eq!(limits["max_duration_minutes"], 10_080);

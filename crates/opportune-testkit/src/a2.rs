@@ -190,7 +190,7 @@ impl A2Case {
     /// has too few candidates to list its hosts at all. A test uses it to check a
     /// start the search excluded, where no eligible assignment exists.
     #[must_use]
-    pub fn probe_assignment(&self) -> Option<Vec<Vec<String>>> {
+    pub fn check_assignment(&self) -> Option<Vec<Vec<String>>> {
         let terms: Vec<BruteTerm> = self
             .terms
             .iter()
@@ -790,7 +790,11 @@ struct OracleContext<'a> {
     judged: (i64, i64),
     policies: Vec<Vec<&'a StatusPolicyPlan>>,
     events: Vec<crate::oracle_support::CountedPlanEvent>,
-    pooled: Vec<(String, CapModel)>,
+    /// The pooled cap model for each rule position, or `None` for a rule that is
+    /// not an applicable pooled cap. Position, never the rule ID, is what
+    /// identifies a cap: two pooled caps may share an ID when they cover disjoint
+    /// pools.
+    pooled: Vec<Option<CapModel>>,
 }
 
 fn resolve_member<'a>(
@@ -816,7 +820,10 @@ fn resolve_member<'a>(
     let mut caps = Vec::new();
     let mut lead_min = 0;
     let mut bounds = Vec::new();
-    for rule in case.rules.iter().filter(|rule| applies(rule)) {
+    for (rule_index, rule) in case.rules.iter().enumerate() {
+        if !applies(rule) {
+            continue;
+        }
         match &rule.plan {
             RulePlan::Window(plan) => {
                 windows.push(window_flags(
@@ -856,7 +863,7 @@ fn resolve_member<'a>(
                     db,
                     event,
                     events,
-                    pooled,
+                    pooled.get(rule_index).and_then(Option::as_ref),
                 ));
             }
             RulePlan::Clearance { .. } | RulePlan::StatusPolicy(_) => {}
@@ -943,7 +950,7 @@ fn member_cap(
     db: &TimeZoneDatabase,
     event: &Zone,
     events: &[crate::oracle_support::CountedPlanEvent],
-    pooled: &[(String, CapModel)],
+    pooled: Option<&CapModel>,
 ) -> Option<CapModel> {
     // A cap applies to a booking only when the part's tags match its `count`.
     if !plan.counts_any(part_tags) {
@@ -965,22 +972,22 @@ fn member_cap(
             CapModel::new(plan.clone(), fixed, usage)
         }
         opportune::model::CapPer::Pooled => pooled
-            .iter()
-            .find(|(rule_id, _)| rule_id == &plan.id)
-            .map(|(_, model)| model.clone())?,
+            .cloned()
+            .expect("every pooled cap that applies to a member had its model resolved"),
     })
 }
 
 /// Every pooled cap that applies to the request, with the usage it already
-/// holds. One model serves every covered participant: a pool shares its bucket.
+/// holds, one entry per rule position. One model serves every covered
+/// participant: a pool shares its bucket.
 fn pooled_caps(
     case: &A2Case,
     db: &TimeZoneDatabase,
     event: &Zone,
     events: &[crate::oracle_support::CountedPlanEvent],
-) -> Vec<(String, CapModel)> {
-    let mut models = Vec::new();
-    for rule in &case.rules {
+) -> Vec<Option<CapModel>> {
+    let mut models = vec![None; case.rules.len()];
+    for (position, rule) in case.rules.iter().enumerate() {
         let RulePlan::Cap(plan) = &rule.plan else {
             continue;
         };
@@ -1002,7 +1009,7 @@ fn pooled_caps(
         }
         let fixed = cap_zone(plan, db, event);
         let usage = cap_usage(plan, events, None, &covered, fixed.as_ref(), None, event);
-        models.push((plan.id.clone(), CapModel::new(plan.clone(), fixed, usage)));
+        models[position] = Some(CapModel::new(plan.clone(), fixed, usage));
     }
     models
 }
@@ -1381,22 +1388,22 @@ fn assert_check_slot_agrees(
     oracle: &A2Oracle<'_>,
     excluded: &[&(Instant, Decision)],
 ) -> Result<(), TestCaseError> {
-    let probe = case
-        .probe_assignment()
-        .expect("a statically fillable requirement has a probe assignment");
+    let assignment = case
+        .check_assignment()
+        .expect("a statically fillable requirement has an assignment to check");
     let mut judged: Vec<&str> = case
         .participants
         .iter()
         .filter(|participant| participant.role == Role::Attendee)
         .map(|participant| participant.id.as_str())
         .collect();
-    judged.extend(probe.iter().flatten().map(String::as_str));
+    judged.extend(assignment.iter().flatten().map(String::as_str));
     judged.sort_unstable();
     judged.dedup();
 
     for (start, _) in excluded.iter().take(3) {
         let check = engine
-            .check_slot(request, &proposal(*start, probe.clone()))
+            .check_slot(request, &proposal(*start, assignment.clone()))
             .unwrap();
         prop_assert!(
             !check.valid,

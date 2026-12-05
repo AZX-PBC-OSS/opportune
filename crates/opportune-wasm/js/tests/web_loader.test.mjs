@@ -36,9 +36,9 @@ const LOADER = pathToFileURL(join(PACKAGE, "dist", "wasm-web.js")).href;
 const WASM = join(PACKAGE, "dist", "pkg", "opportune_wasm_bg.wasm");
 
 /**
- * The Node binary that drives the glue-boundary probe.
+ * The Node binary that drives the glue-boundary check.
  *
- * Bun's loader has no `module.registerHooks`, so the probe runs on Node proper even under
+ * Bun's loader has no `module.registerHooks`, so the check runs on Node proper even under
  * the Bun lane — the browser-loader source it imports is the same file either way.
  */
 const NODE = process.versions.bun ? "node" : process.execPath;
@@ -315,7 +315,7 @@ test("the web loader loads once, retries after failure and never double-instanti
  * `entry` selects the loader initialiser under test; both share the same stub because
  * what is under test is the loader's refusal, not the glue's two spellings.
  */
-function staleGlueProbe(entry) {
+function assertStaleGlueRejection(entry) {
   const source = `
     import assert from "node:assert/strict";
     import { registerHooks } from "node:module";
@@ -406,14 +406,14 @@ function staleGlueProbe(entry) {
     timeout: 10_000,
   });
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
-  assert.equal(run.error, undefined, `the browser-loader probe did not finish: ${run.error?.message}\n${output}`);
-  assert.equal(run.status, 0, `the browser-loader probe failed:\n${output}`);
+  assert.equal(run.error, undefined, `the browser-loader check did not finish: ${run.error?.message}\n${output}`);
+  assert.equal(run.status, 0, `the browser-loader check failed:\n${output}`);
 }
 
 test("the browser loader refuses stale glue from initSync and retries it consistently", () => {
-  staleGlueProbe("initSync");
+  assertStaleGlueRejection("initSync");
 });
 
 test("the browser loader refuses stale glue from async init and retries it consistently", () => {
-  staleGlueProbe("init");
+  assertStaleGlueRejection("init");
 });

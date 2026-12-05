@@ -695,3 +695,35 @@ fn the_three_integer_widths_state_their_bounds_where_the_fields_are() {
         i64::from(i32::MAX)
     );
 }
+
+/// The pagination cursor is one published string on each side of the wire: a
+/// request may carry `cursor` and an answer may carry `next_cursor`, and neither is
+/// required — a document without them is the document the parser answers.
+#[test]
+fn the_cursor_and_next_cursor_are_optional_strings_where_a_caller_writes_them() {
+    let definitions = definitions();
+    for (name, field) in [("Request", "cursor"), ("Response", "next_cursor")] {
+        let property = &definitions[name]["properties"][field];
+        let types: Vec<&str> = match &shape(property)["type"] {
+            Value::String(names) => vec![names.as_str()],
+            Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+            other => panic!("{name}.{field} states no type: {other}"),
+        };
+        assert!(
+            types.contains(&"string"),
+            "{name}.{field} is the opaque token a caller sends or reads: {types:?}",
+        );
+        assert!(
+            admits_null(property),
+            "{name}.{field} states no `null` arm, so a binding that writes every key \
+             presents a document the parser answers and the bundle rejects",
+        );
+        let required = definitions[name]["required"]
+            .as_array()
+            .expect("a request and a response state their required fields");
+        assert!(
+            !required.iter().any(|item| item.as_str() == Some(field)),
+            "{name}.{field} is optional: a page that ends the search has no cursor to send",
+        );
+    }
+}

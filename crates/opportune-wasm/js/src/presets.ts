@@ -3,8 +3,9 @@
  *
  * Each preset generates its rule ID from its own name, so a rule always has an ID
  * to cite; `availableOnly` derives its ID from the attendee, so two attendees'
- * stated availability compose in one request. Rule IDs are unique in a request, so
- * two presets of the same kind need distinct `ruleId` values.
+ * stated availability compose in one request. Two presets of the same kind either
+ * scope each to disjoint participants with `andWho` — both keep the ID — or need
+ * distinct `ruleId` values.
  *
  * Every preset returns the generated rule type the engine reads — nothing parallel
  * to it — so its output serializes to the wire format, stores as JSON, and plugs
@@ -149,11 +150,11 @@ function wallRanges(stated: unknown, where: string): string[] {
  */
 export interface ScopedOptions {
   /** The rule's ID, defaulting to the preset's name. */
-  ruleId?: string;
+  ruleId?: string | undefined;
   /** Which participants the rule constrains, or every host by default. */
-  who?: Selector;
+  who?: Selector | undefined;
   /** Which bookings it applies to, or all of them by default. */
-  when?: Selector;
+  when?: Selector | undefined;
 }
 
 /**
@@ -207,7 +208,7 @@ function scoped<Rule extends { who?: Selector | null; when?: Selector | null }>(
 export function businessHours(
   days = "mon-fri",
   hours: string | readonly string[] = "09:00-17:00",
-  options: ScopedOptions & { zone?: string } = {},
+  options: ScopedOptions & { zone?: string | undefined } = {},
 ): WindowRule {
   if (typeof days !== "string") {
     throw rejection(
@@ -247,7 +248,7 @@ export function businessHours(
  */
 export function datedHours(
   dates: Readonly<Record<string, string | readonly string[]>>,
-  options: ScopedOptions & { zone?: string } = {},
+  options: ScopedOptions & { zone?: string | undefined } = {},
 ): WindowRule {
   const { zone = "event", ruleId = "dated_hours", who, when } = optionsOf(options, "datedHours");
   return scoped<WindowRule>(
@@ -319,9 +320,9 @@ export function weeklyHours(
  */
 export interface WeeklyHoursOptions extends ScopedOptions {
   /** The zone the hours are read in, defaulting to the participant's own. */
-  zone?: string | null;
+  zone?: string | null | undefined;
   /** Hours that override the weekly ones, keyed by a date or date range. */
-  dates?: Readonly<Record<string, string | readonly string[]>> | null;
+  dates?: Readonly<Record<string, string | readonly string[]>> | null | undefined;
 }
 
 /**
@@ -361,7 +362,7 @@ function hoursByKey(stated: unknown, where: string): Record<string, string[]> {
 export function buffers(
   before = "10m",
   after = "10m",
-  options: ScopedOptions & { minGap?: string } = {},
+  options: ScopedOptions & { minGap?: string | undefined } = {},
 ): ClearanceRule {
   const { ruleId = "buffers", minGap = "0m", who, when } = optionsOf(options, "buffers");
   return scoped<ClearanceRule>(
@@ -564,12 +565,12 @@ export function rest(
 /** What a [`capPerDay`], [`capPerWeek`] or [`capPerMonth`] rule limits. */
 export interface CapOptions extends ScopedOptions {
   /** Whether events or their minutes count, defaulting to the events. */
-  measure?: CapMeasure;
+  measure?: CapMeasure | undefined;
   /**
    * Whether the limit applies to each participant or to the pool together,
    * defaulting to each.
    */
-  per?: CapPer;
+  per?: CapPer | undefined;
   /**
    * The zone the buckets are read in, defaulting to the participant's own.
    *
@@ -577,7 +578,7 @@ export interface CapOptions extends ScopedOptions {
    * participants together, and each one's own zone would count the same event
    * against a different day.
    */
-  zone?: string;
+  zone?: string | undefined;
 }
 
 /**
@@ -606,7 +607,7 @@ export function capPerDay(count: Selector, limit: number, options: CapOptions = 
 export function capPerWeek(
   count: Selector,
   limit: number,
-  options: CapOptions & { weekStarts?: string } = {},
+  options: CapOptions & { weekStarts?: string | undefined } = {},
 ): CapRule {
   return cap("week", count, limit, "cap_per_week", "capPerWeek", options);
 }
@@ -629,7 +630,7 @@ function cap(
   limit: number,
   defaultId: string,
   call: string,
-  options: CapOptions & { weekStarts?: string },
+  options: CapOptions & { weekStarts?: string | undefined },
 ): CapRule {
   const {
     per = "each",
@@ -902,7 +903,7 @@ export function exceptWho<Shape extends Rule>(rule: Shape, selector: Selector): 
 export function availableOnly(
   id: string,
   spans: readonly Span[],
-  options: { ruleId?: string } = {},
+  options: { ruleId?: string | undefined } = {},
 ): readonly [Participant, WindowRule] {
   if (typeof id !== "string") {
     throw rejection(

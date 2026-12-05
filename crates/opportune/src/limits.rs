@@ -47,7 +47,7 @@ pub struct Limits {
     pub max_candidate_starts: usize,
     /// Maximum `explain.limit` a request may ask for. Default: 10,000.
     pub max_explain_limit: usize,
-    /// Maximum number of rules in one request. Default: 500.
+    /// Maximum number of rules in one request. Default: 2,500.
     pub max_rules: usize,
     /// Maximum number of occurrences in one request. Default: 50,000.
     pub max_occurrences: usize,
@@ -69,7 +69,7 @@ impl Default for Limits {
             max_search_window_days: 92,
             max_candidate_starts: 100_000,
             max_explain_limit: 10_000,
-            max_rules: 500,
+            max_rules: 2_500,
             max_occurrences: 50_000,
             max_requirement_slots: 64,
             max_duration_minutes: 7 * 24 * 60,
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(limits.max_search_window_days, 92);
         assert_eq!(limits.max_candidate_starts, 100_000);
         assert_eq!(limits.max_explain_limit, 10_000);
-        assert_eq!(limits.max_rules, 500);
+        assert_eq!(limits.max_rules, 2_500);
         assert_eq!(limits.max_occurrences, 50_000);
         assert_eq!(limits.max_requirement_slots, 64);
         assert_eq!(limits.max_duration_minutes, 7 * 24 * 60);

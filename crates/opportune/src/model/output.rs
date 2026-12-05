@@ -255,6 +255,14 @@ pub struct Response {
     pub dates: Vec<DateCount>,
     /// Whether the offer limit cut the list short.
     pub truncated: bool,
+    /// Where to continue the search when [`Response::truncated`] is `true`, or
+    /// `None` when no bookable start remains after this page.
+    ///
+    /// Pass it back as [`crate::model::Request::cursor`] to read the next page:
+    /// the tail of the same answer, carrying the same date counts, warnings and
+    /// exclusions. It is opaque and holds no participant or rule identifiers, so
+    /// it is safe to hand to a browser.
+    pub next_cursor: Option<String>,
     /// The candidate starts that were not offered, in start order. Empty unless
     /// the request asked for an explanation.
     pub excluded: Vec<Excluded>,

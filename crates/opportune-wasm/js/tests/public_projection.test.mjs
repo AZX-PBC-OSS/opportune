@@ -93,6 +93,10 @@ test("the engine's own answer carries the fields a visitor must not see", () => 
   // dropped nothing would pass every assertion that only reads the projected document.
   assert.ok(ANSWER.offers.length > 0, "the request offers starts");
   assert.ok(ANSWER.truncated, "the offer limit cut the list short");
+  assert.ok(
+    typeof ANSWER.next_cursor === "string" && ANSWER.next_cursor.length > 0,
+    "a truncated answer names the cursor that resumes it",
+  );
   assert.ok(ANSWER.excluded.length > 0, "the answer explains starts it did not offer");
   assert.ok(ANSWER.excluded_truncated, "the explanation limit cut the exclusion list short");
   assert.ok(
@@ -108,14 +112,23 @@ test("the engine's own answer carries the fields a visitor must not see", () => 
   assert.deepEqual(ANSWER.offers[0].flags, ["calendar_unknown"]);
 });
 
-test("the public response keeps the offers, the dates and the truncation, and nothing else", () => {
+test("the public response keeps the offers, the dates, the truncation and the cursor, and nothing else", () => {
   const publicAnswer = json(publicResponse(ANSWER));
 
-  assert.deepEqual(Object.keys(publicAnswer).sort(), ["dates", "meta", "offers", "truncated"]);
+  assert.deepEqual(Object.keys(publicAnswer).sort(), [
+    "dates",
+    "meta",
+    "next_cursor",
+    "offers",
+    "truncated",
+  ]);
   assert.deepEqual(publicAnswer.dates, json(ANSWER.dates), "the dates are the visitor's own view");
   assert.deepEqual(publicAnswer.meta, json(ANSWER.meta));
   assert.equal(publicAnswer.truncated, true, "the cut-short list is the visitor's to know about");
   assert.equal(publicAnswer.offers.length, ANSWER.offers.length);
+  // The cursor is how a visitor asks for the next page, so it is the answer's own token
+  // rather than one the projection rewrote.
+  assert.equal(publicAnswer.next_cursor, ANSWER.next_cursor);
 
   // Each offer is its parts' times and the flags — the visitor's answer — and the
   // host's eligibility, assignment and reserve travel stay behind.
@@ -135,6 +148,41 @@ test("the public response keeps the offers, the dates and the truncation, and no
   }
   for (const event of publicAnswer.offers.flatMap((offer) => offer.events)) {
     assert.deepEqual(Object.keys(event).sort(), ["end", "part", "start"]);
+  }
+});
+
+test("a whole or stored answer without a cursor projects without one, and a malformed one is refused", () => {
+  // A whole answer carries no cursor on the wire, so the projection has nothing to
+  // copy and the field stays out of the visitor's document rather than becoming a
+  // `null` or an `undefined` a route would print.
+  const whole = findAvailability({ ...REQUEST, limit: 1_000 });
+  assert.equal(whole.truncated, false, "the raised limit returns the whole list");
+  assert.equal(whole.next_cursor, undefined, "a whole answer names no cursor");
+  assert.ok(
+    !("next_cursor" in publicResponse(whole)),
+    "the public document of a whole answer carries no `next_cursor`",
+  );
+
+  // A stored answer spells the field three ways: absent, explicitly `undefined`,
+  // or `null` from a mapping that writes every key. All mean no cursor to a visitor.
+  const { next_cursor: _omitted, ...absent } = ANSWER;
+  for (const response of [
+    absent,
+    { ...ANSWER, next_cursor: undefined },
+    { ...ANSWER, next_cursor: null },
+  ]) {
+    assert.ok(
+      !("next_cursor" in publicResponse(response)),
+      "an answer without a cursor projects without one",
+    );
+  }
+
+  // Anything that is not a string is not a cursor: a route that served one would hand
+  // a visitor something it cannot send back to resume the search.
+  for (const malformed of [7, true, {}, [], ["token"]]) {
+    const error = rejection(() => publicResponse({ ...ANSWER, next_cursor: malformed }));
+    assert.equal(error.code, "invalid_type", JSON.stringify(malformed));
+    assert.match(error.message, /`next_cursor`/, "the rejection names the field it refused");
   }
 });
 

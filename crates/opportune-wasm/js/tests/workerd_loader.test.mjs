@@ -18,7 +18,7 @@ import test from "node:test";
 const PACKAGE = join(import.meta.dirname, "..");
 const LOADER = pathToFileURL(join(PACKAGE, "dist", "wasm-workerd.js")).href;
 
-/** Bun's loader cannot install hooks, so the probe always runs on Node proper. */
+/** Bun's loader cannot install hooks, so the check always runs on Node proper. */
 const NODE = process.versions.bun ? "node" : process.execPath;
 
 test("the workerd loader keeps failures retryable and caches only success", () => {
@@ -97,8 +97,8 @@ test("the workerd loader keeps failures retryable and caches only success", () =
     `],
     { cwd: PACKAGE, encoding: "utf8", timeout: 10_000 },
   );
-  assert.equal(run.error, undefined, `the loader probe did not finish: ${run.error?.message}`);
-  assert.equal(run.status, 0, `the workerd loader probe failed:\n${run.stdout}${run.stderr}`);
+  assert.equal(run.error, undefined, `the loader check did not finish: ${run.error?.message}`);
+  assert.equal(run.status, 0, `the workerd loader check failed:\n${run.stdout}${run.stderr}`);
 });
 
 test("the workerd loader rejects stale glue and never half-caches it", () => {
@@ -167,6 +167,6 @@ test("the workerd loader rejects stale glue and never half-caches it", () => {
     `],
     { cwd: PACKAGE, encoding: "utf8", timeout: 10_000 },
   );
-  assert.equal(run.error, undefined, `the stale-glue probe did not finish: ${run.error?.message}`);
-  assert.equal(run.status, 0, `the stale-glue probe failed:\n${run.stdout}${run.stderr}`);
+  assert.equal(run.error, undefined, `the stale-glue check did not finish: ${run.error?.message}`);
+  assert.equal(run.status, 0, `the stale-glue check failed:\n${run.stdout}${run.stderr}`);
 });
