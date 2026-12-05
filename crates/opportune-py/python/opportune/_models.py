@@ -998,7 +998,12 @@ class BlackoutRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["blackout"]
     params: Annotated[BlackoutParams, Field(description="The blackout specification.")]
     when: Annotated[
@@ -1022,7 +1027,12 @@ class ClearanceRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["clearance"]
     params: Annotated[ClearanceParams, Field(description="The clearance parameters.")]
     when: Annotated[
@@ -1046,7 +1056,12 @@ class LeadTimeRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["lead_time"]
     params: Annotated[LeadTimeParams, Field(description="The lead-time parameters.")]
     when: Annotated[
@@ -1070,7 +1085,12 @@ class StatusPolicyRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["status_policy"]
     params: Annotated[StatusPolicyParams, Field(description="The policy parameters.")]
     when: Annotated[
@@ -1094,7 +1114,12 @@ class RestRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["rest"]
     params: Annotated[RestParams, Field(description="The rest parameters.")]
     when: Annotated[
@@ -1118,7 +1143,12 @@ class CapRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["cap"]
     params: Annotated[CapParams, Field(description="The cap parameters.")]
     when: Annotated[
@@ -1232,7 +1262,12 @@ class WindowRule(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    id: Annotated[str, Field(description="The rule's ID, unique in the request.")]
+    id: Annotated[
+        str,
+        Field(
+            description="The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap."
+        ),
+    ]
     kind: Literal["window"]
     params: Annotated[WindowParams, Field(description="The window specification.")]
     when: Annotated[

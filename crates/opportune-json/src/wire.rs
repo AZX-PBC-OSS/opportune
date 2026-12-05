@@ -745,7 +745,8 @@ fn default_when() -> WireSelector {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WindowRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -781,7 +782,8 @@ pub struct WindowParams {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BlackoutRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -811,7 +813,8 @@ pub struct BlackoutParams {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ClearanceRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -843,7 +846,8 @@ pub struct ClearanceParams {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct LeadTimeRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -927,7 +931,8 @@ pub struct DateMax {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StatusPolicyRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -1005,7 +1010,8 @@ pub enum WireStatusEffect {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RestRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]
@@ -1035,7 +1041,8 @@ pub struct RestParams {
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CapRule {
-    /// The rule's ID, unique in the request.
+    /// The rule's ID. Two rules may share it only when the participants they
+    /// select cannot overlap.
     pub id: String,
     /// Which participants the rule constrains, or every host by default.
     #[serde(default = "default_who", deserialize_with = "deserialize_who")]

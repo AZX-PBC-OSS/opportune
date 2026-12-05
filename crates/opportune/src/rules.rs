@@ -8,6 +8,8 @@
 //! independent with only the caps whose `count` matches the booking selected, and
 //! the first matching entry across rules in request order for status policies.
 
+use std::collections::BTreeSet;
+
 use crate::model::{Cap, Clearance, LeadTimeMax, Rest, Rule, RuleKind, StatusPolicy};
 use crate::tags::{ParticipantContext, PreparedSelector, Selector, Tag};
 use crate::time::{BlackoutSpec, Duration, WindowSpec};
@@ -61,10 +63,13 @@ pub(crate) struct Applicable<'a> {
     /// Every applicable rest rule, its ID, and its position in request order.
     /// Rest rules are not combined: each is evaluated independently.
     pub(crate) rests: Vec<(&'a str, usize, &'a Rest)>,
-    /// Every applicable cap, in request order. A cap applies only when its
-    /// `when` and its `count` both match the part's tags, so a cap measuring
-    /// something other than this booking is not here at all.
-    pub(crate) caps: Vec<(&'a str, &'a Cap)>,
+    /// Every applicable cap, in request order, with the rule's ID and that
+    /// rule's position in request order. A cap applies only when its `when` and
+    /// its `count` both match the part's tags, so a cap measuring something other
+    /// than this booking is not here at all. Two caps may share an ID when their
+    /// `who` selectors select disjoint participants, so the position is what
+    /// identifies a cap rule.
+    pub(crate) caps: Vec<(&'a str, usize, &'a Cap)>,
 }
 
 /// One applicable `lead_time.max`, with the rule that supplied it and where the
@@ -215,7 +220,7 @@ fn push_applicable<'a>(applicable: &mut Applicable<'a>, position: usize, rule: &
             applicable.rests.push((id, position, rest));
         }
         RuleKind::Cap(cap) => {
-            applicable.caps.push((id, cap));
+            applicable.caps.push((id, position, cap));
         }
     }
 }
@@ -256,6 +261,68 @@ impl Applicable<'_> {
             Some(crate::model::StatusEffect::Block) => true,
             None => status != crate::model::BlockStatus::Free,
         }
+    }
+}
+
+/// The participant IDs a selector can never match outside, or `None` when it can
+/// match a participant no `ids` clause names.
+///
+/// The result is a sound over-approximation: every participant the selector can
+/// match has an ID in the returned set, and a selector with no such bound —
+/// `true`, a tag, a role, a kind, a bare `not`, an empty `all`, or an `any` with
+/// an unbounded clause — returns `None`. An empty set is therefore a selector that
+/// matches nobody, such as an empty `any`.
+///
+/// This is what lets two rules share an ID: their `who` selectors bound
+/// themselves to disjoint participant IDs, so no participant can ever be judged by
+/// both. Anything the helper cannot decide stays unbounded and collides with every
+/// other rule of the same ID, because over-approximating is the safe direction.
+pub(crate) fn explicit_participant_ids(selector: &Selector) -> Option<BTreeSet<&str>> {
+    match selector {
+        Selector::Ids(ids) => Some(ids.iter().map(String::as_str).collect()),
+        // An `all` matches a subset of every clause it holds, so the clauses that
+        // name IDs bound it to their intersection and a clause that names none
+        // only narrows it further. A `not` over an ID list is the one negation
+        // that says which participants are left: subtract those IDs.
+        Selector::All(clauses) => {
+            let mut bounded: Option<BTreeSet<&str>> = None;
+            let mut excluded: BTreeSet<&str> = BTreeSet::new();
+            for clause in clauses {
+                if let Selector::Not(inner) = clause {
+                    if let Selector::Ids(ids) = inner.as_ref() {
+                        excluded.extend(ids.iter().map(String::as_str));
+                    }
+                } else {
+                    let Some(ids) = explicit_participant_ids(clause) else {
+                        continue;
+                    };
+                    bounded = Some(match bounded {
+                        Some(current) => current.intersection(&ids).copied().collect(),
+                        None => ids,
+                    });
+                }
+            }
+            let mut bounded = bounded?;
+            for id in excluded {
+                bounded.remove(id);
+            }
+            Some(bounded)
+        }
+        // An `any` matches a participant when one of its clauses does, so every
+        // clause has to be bounded for the union to bound it. An empty `any`
+        // matches nobody, which the empty set says exactly.
+        Selector::Any(clauses) => {
+            let mut union = BTreeSet::new();
+            for clause in clauses {
+                union.extend(explicit_participant_ids(clause)?);
+            }
+            Some(union)
+        }
+        Selector::True
+        | Selector::Tag(_)
+        | Selector::Role(_)
+        | Selector::Kind(_)
+        | Selector::Not(_) => None,
     }
 }
 
@@ -318,10 +385,14 @@ pub(crate) fn names_participants(selector: &Selector) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Applicable, named_ids, named_tags, names_participants, select};
+    use std::collections::BTreeSet;
+
+    use super::{
+        Applicable, explicit_participant_ids, named_ids, named_tags, names_participants, select,
+    };
     use crate::model::{
-        BlockStatus, Clearance, LeadTime, LeadTimeMax, Rule, RuleKind, StatusEffect, StatusPolicy,
-        StatusPolicyEntry,
+        BlockStatus, Clearance, LeadTime, LeadTimeMax, ParticipantKind, Rule, RuleKind,
+        StatusEffect, StatusPolicy, StatusPolicyEntry,
     };
     use crate::tags::{ParticipantContext, Role, Selector, Tag};
     use crate::time::{Duration, ZoneName};
@@ -520,6 +591,133 @@ mod tests {
         assert!(none.blocks(BlockStatus::Tentative, &[]));
     }
 
+    /// Selectors whose participant-ID bound is asserted, with the sorted IDs the
+    /// bound must report, or `None` when the selector has no bound.
+    fn bounded_selectors() -> Vec<(Selector, Option<Vec<&'static str>>)> {
+        let ids = |named: &[&'static str]| Some(named.to_vec());
+        let unbounded: Option<Vec<&str>> = None;
+        vec![
+            (Selector::Ids(vec!["alice".to_owned()]), ids(&["alice"])),
+            // A `who` clause that names no ID only narrows the ones that do.
+            (
+                Selector::All(vec![
+                    Selector::Role(Role::Host),
+                    Selector::Ids(vec!["alice".to_owned()]),
+                ]),
+                ids(&["alice"]),
+            ),
+            // A nested `all` bounds its own clauses before the outer one sees it.
+            (
+                Selector::All(vec![
+                    Selector::Ids(vec!["alice".to_owned(), "bob".to_owned()]),
+                    Selector::All(vec![
+                        Selector::Ids(vec!["bob".to_owned()]),
+                        Selector::Kind(ParticipantKind::Person),
+                    ]),
+                ]),
+                ids(&["bob"]),
+            ),
+            // `exceptWho(ids([...]))` subtracts from the IDs the rule keeps.
+            (
+                Selector::All(vec![
+                    Selector::Ids(vec!["alice".to_owned(), "bob".to_owned()]),
+                    Selector::Not(Box::new(Selector::Ids(vec!["bob".to_owned()]))),
+                ]),
+                ids(&["alice"]),
+            ),
+            (
+                Selector::Any(vec![
+                    Selector::Ids(vec!["alice".to_owned()]),
+                    Selector::Ids(vec!["bob".to_owned()]),
+                ]),
+                ids(&["alice", "bob"]),
+            ),
+            // One unbounded clause makes the whole `any` unbounded.
+            (
+                Selector::Any(vec![
+                    Selector::Ids(vec!["alice".to_owned()]),
+                    Selector::Role(Role::Host),
+                ]),
+                unbounded.clone(),
+            ),
+            (Selector::All(Vec::new()), unbounded.clone()),
+            (Selector::Tag(tag("team/sales")), unbounded.clone()),
+            (Selector::Role(Role::Host), unbounded.clone()),
+            (Selector::Kind(ParticipantKind::Person), unbounded.clone()),
+            (
+                Selector::Not(Box::new(Selector::Ids(vec!["alice".to_owned()]))),
+                unbounded.clone(),
+            ),
+            (Selector::True, unbounded),
+        ]
+    }
+
+    #[test]
+    fn a_selector_bounds_the_participants_it_can_match_only_through_ids() {
+        for (selector, expected) in bounded_selectors() {
+            assert_eq!(
+                explicit_participant_ids(&selector)
+                    .as_ref()
+                    .map(|scope| scope.iter().copied().collect::<Vec<_>>()),
+                expected,
+                "{selector:?}"
+            );
+        }
+        // An `any` with no clause matches nobody, which the empty set says.
+        assert_eq!(
+            explicit_participant_ids(&Selector::Any(Vec::new())),
+            Some(BTreeSet::new())
+        );
+    }
+
+    #[test]
+    fn a_bound_never_narrows_who_the_selector_can_match() {
+        let tags = [tag("team/sales")];
+        let universe = [
+            ParticipantContext {
+                id: "alice",
+                kind: ParticipantKind::Person,
+                role: Role::Host,
+                tags: &tags,
+            },
+            ParticipantContext {
+                id: "bob",
+                kind: ParticipantKind::Person,
+                role: Role::Host,
+                tags: &[],
+            },
+            ParticipantContext {
+                id: "carol",
+                kind: ParticipantKind::Person,
+                role: Role::Attendee,
+                tags: &[],
+            },
+            ParticipantContext {
+                id: "room",
+                kind: ParticipantKind::Resource,
+                role: Role::Host,
+                tags: &[],
+            },
+        ];
+        // A bound two rules share an ID on is only safe while it covers everyone
+        // the selector can match, so every bounded selector is matched against a
+        // mixed universe and every match must fall inside the bound.
+        for (selector, _) in bounded_selectors() {
+            let Some(scope) = explicit_participant_ids(&selector) else {
+                continue;
+            };
+            for participant in &universe {
+                if selector.matches_participant(*participant) {
+                    assert!(
+                        scope.contains(participant.id),
+                        "{selector:?} matches `{}` outside its bound",
+                        participant.id
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn selectors_are_walked_through_every_boolean() {
         let selector = Selector::Any(vec![
@@ -606,8 +804,12 @@ mod tests {
             host("ana", Role::Host, &[]),
             &[tag("interview/front-end")],
         );
-        let ids: Vec<&str> = applicable.caps.iter().map(|(id, _)| *id).collect();
-        assert_eq!(ids, ["interviews", "front-end"]);
+        let ids: Vec<(&str, usize)> = applicable
+            .caps
+            .iter()
+            .map(|(id, position, _)| (*id, *position))
+            .collect();
+        assert_eq!(ids, [("interviews", 0), ("front-end", 3)]);
         // A booking no cap counts gets none of them.
         assert_eq!(
             select(&rules, host("ana", Role::Host, &[]), &[tag("sales/demo")])

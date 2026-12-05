@@ -696,7 +696,8 @@ export interface AvailableWorkingHoursOutcome {
  */
 export interface WindowRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "window";
@@ -1077,7 +1078,8 @@ export interface RangesQuery {
  */
 export interface BlackoutRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "blackout";
@@ -1099,7 +1101,8 @@ export interface BlackoutRule {
  */
 export interface ClearanceRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "clearance";
@@ -1121,7 +1124,8 @@ export interface ClearanceRule {
  */
 export interface LeadTimeRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "lead_time";
@@ -1143,7 +1147,8 @@ export interface LeadTimeRule {
  */
 export interface StatusPolicyRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "status_policy";
@@ -1203,7 +1208,8 @@ export interface StatusPolicyEntry {
  */
 export interface RestRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "rest";
@@ -1241,7 +1247,8 @@ export interface RestParams {
  */
 export interface CapRule {
   /**
-   * The rule's ID, unique in the request.
+   * The rule's ID. Two rules may share it only when the participants they
+   * select cannot overlap.
    */
   id: string;
   kind: "cap";

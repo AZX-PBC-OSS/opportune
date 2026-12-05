@@ -1698,7 +1698,7 @@
           "description": "When bookings may not happen.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -1749,7 +1749,7 @@
           "description": "The gaps the new booking needs between meetings.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -1800,7 +1800,7 @@
           "description": "How soon and how far ahead a booking may start.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -1851,7 +1851,7 @@
           "description": "How statuses and tags affect availability.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -1902,7 +1902,7 @@
           "description": "A late finish blocks an early start.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -1953,7 +1953,7 @@
           "description": "A limit on how much of a period may be booked.",
           "properties": {
             "id": {
-              "description": "The rule's ID, unique in the request.",
+              "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
               "type": "string"
             },
             "kind": {
@@ -2375,7 +2375,7 @@
       "description": "When bookings may happen.",
       "properties": {
         "id": {
-          "description": "The rule's ID, unique in the request.",
+          "description": "The rule's ID. Two rules may share it only when the participants they\nselect cannot overlap.",
           "type": "string"
         },
         "kind": {

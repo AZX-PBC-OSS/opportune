@@ -53,7 +53,9 @@ use crate::time::{BlackoutSpec, Date, Duration, RuleZone, TimeOfDay, Weekday, Wi
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
-    /// The rule's ID, unique in the request. Reasons cite it.
+    /// The rule's ID. Reasons cite it, so it has to identify the exclusion: two
+    /// rules may share one only when their `who` selectors select disjoint
+    /// participants.
     pub id: String,
     /// The kind and its parameters.
     pub kind: RuleKind,

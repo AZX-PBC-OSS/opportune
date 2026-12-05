@@ -246,6 +246,10 @@ pub(crate) enum CapScope {
 pub(crate) struct ParticipantCap<'a> {
     /// The rule that supplied the exclusion, for the reason's citation.
     pub(crate) rule: &'a str,
+    /// The rule's position in request order, which identifies the cap rule: two
+    /// caps may share an ID when their `who` selectors select disjoint
+    /// participants.
+    pub(crate) position: usize,
     /// The most the period may hold.
     pub(crate) limit: u32,
     /// What the booking itself would add: one event, or its minutes.
@@ -345,12 +349,12 @@ fn collect_exceeded_from_segments(
 /// Precomputes which start minutes inside `window` fail at least one applicable
 /// cap for one participant, reusing cached fixed-zone date segments and pooled
 /// cap blocked spans across participants.
-fn blocked_starts_with_caches<'a>(
-    caps: &[ParticipantCap<'a>],
+fn blocked_starts_with_caches(
+    caps: &[ParticipantCap<'_>],
     schedule: &ZoneSchedule,
     window: Span,
     fixed_segments: &mut FixedZoneSegments,
-    pooled_blocked: &mut BTreeMap<&'a str, Vec<MinuteSpan>>,
+    pooled_blocked: &mut BTreeMap<usize, Vec<MinuteSpan>>,
 ) -> Result<(bool, IntervalSet), Error> {
     if caps.is_empty() {
         return Ok((false, IntervalSet::new()));
@@ -365,7 +369,7 @@ fn blocked_starts_with_caches<'a>(
         }
         match &cap.scope {
             CapScope::Pooled(zone) => {
-                if let Some(cached) = pooled_blocked.get(cap.rule) {
+                if let Some(cached) = pooled_blocked.get(&cap.position) {
                     spans.extend_from_slice(cached);
                     continue;
                 }
@@ -382,7 +386,7 @@ fn blocked_starts_with_caches<'a>(
                     );
                 }
                 spans.extend_from_slice(&rule_spans);
-                pooled_blocked.insert(cap.rule, rule_spans);
+                pooled_blocked.insert(cap.position, rule_spans);
             }
             CapScope::Each(fixed_zone) => {
                 let exceeded = cap.exceeded_buckets();
@@ -550,11 +554,13 @@ pub(crate) fn populate_caps<'a>(
     cap_blocked_over: Option<Span>,
     target_starts: (Instant, Instant),
 ) -> Result<(), Error> {
-    // Which participants each cap rule covers, in the order `select` selected it.
-    let mut covered: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    // Which participants each cap rule covers, in the order `select` selected it,
+    // keyed by the rule's position: two caps may share an ID when they select
+    // disjoint participants, so the ID is not what identifies a cap.
+    let mut covered: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, settings) in participants.iter().enumerate() {
-        for (id, _) in &settings.rules.caps {
-            covered.entry(id).or_default().push(index);
+        for (_, position, _) in &settings.rules.caps {
+            covered.entry(*position).or_default().push(index);
         }
     }
     if covered.is_empty() {
@@ -565,11 +571,11 @@ pub(crate) fn populate_caps<'a>(
     // rules: building the view costs one pass over the events per rule, and no
     // event's tags, participants or key are copied for it.
     let mut measured: Vec<&CountedEvent> = Vec::new();
-    for rule in &request.rules {
+    for (position, rule) in request.rules.iter().enumerate() {
         let RuleKind::Cap(cap) = &rule.kind else {
             continue;
         };
-        let Some(covered) = covered.get(rule.id.as_str()) else {
+        let Some(covered) = covered.get(&position) else {
             continue;
         };
         let covered: &[usize] = covered;
@@ -595,6 +601,7 @@ pub(crate) fn populate_caps<'a>(
                 for &index in covered {
                     participants[index].caps.push(ParticipantCap {
                         rule: &rule.id,
+                        position,
                         limit: cap.limit,
                         contribution,
                         period: cap.period,
@@ -621,6 +628,7 @@ pub(crate) fn populate_caps<'a>(
                 for &index in covered {
                     participants[index].caps.push(ParticipantCap {
                         rule: &rule.id,
+                        position,
                         limit: cap.limit,
                         contribution,
                         period: cap.period,
@@ -635,7 +643,7 @@ pub(crate) fn populate_caps<'a>(
 
     if let Some(window) = cap_blocked_over {
         let mut fixed_segments = FixedZoneSegments::new();
-        let mut pooled_blocked: BTreeMap<&'a str, Vec<MinuteSpan>> = BTreeMap::new();
+        let mut pooled_blocked: BTreeMap<usize, Vec<MinuteSpan>> = BTreeMap::new();
         for settings in participants.iter_mut() {
             let (cap_always_blocked, cap_blocked) = blocked_starts_with_caches(
                 &settings.caps,

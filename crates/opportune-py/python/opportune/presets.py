@@ -2,8 +2,9 @@
 
 Each preset generates its rule ID from its own name, so a rule always has an ID
 to cite; ``available_only`` derives its ID from the attendee, so two attendees'
-stated availability compose in one request. Rule IDs are unique in a request, so
-two presets of the same kind need distinct ``rule_id`` values.
+stated availability compose in one request. Two presets of the same kind either
+scope each to disjoint participants with ``and_who`` — both keep the ID — or
+need distinct ``rule_id`` values.
 
 Every preset returns the generated model the engine reads — nothing parallel to
 it — so its output serialises to the wire format, persists as a JSON document, and

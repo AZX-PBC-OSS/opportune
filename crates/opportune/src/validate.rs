@@ -5,6 +5,7 @@
 //! that depends on `now`, on date overrides or on calendars produces empty
 //! results and a warning instead, because it may well be answerable later.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -22,7 +23,9 @@ use crate::model::{
     Request, Rule, RuleKind, Span, Term,
 };
 use crate::occupancy;
-use crate::rules::{Applicable, RuleMatcher, named_ids, named_tags, names_participants};
+use crate::rules::{
+    Applicable, RuleMatcher, explicit_participant_ids, named_ids, named_tags, names_participants,
+};
 use crate::tags::{Role, Tag};
 use crate::time::{
     Duration, GridZone, Instant, RuleZone, StartBound, TimeZoneDatabase, WorkingCalendar,
@@ -776,16 +779,33 @@ fn check_calendars(
     all_valid.then_some(calendars)
 }
 
+/// The participants a rule ID is already claimed for, which decides whether a
+/// later rule with the same ID collides.
+enum RuleIdScope<'a> {
+    /// A rule whose `who` has no explicit participant-ID bound, so collision
+    /// checking conservatively treats it as pool-wide.
+    Global,
+    /// The participants the ID is claimed for by rules that selected an explicit
+    /// ID set.
+    Scoped(BTreeSet<&'a str>),
+}
+
 /// Rule IDs, zones, and clauses that can never match.
+///
+/// A rule ID has to identify the rule that excluded a booking without misleading
+/// the caller, and two rules may share one when no participant can ever be judged
+/// by both: their `who` selectors name disjoint participant ID sets. A rule whose
+/// `who` bounds no participant IDs keeps the ID to itself.
 fn check_rules(
     db: &TimeZoneDatabase,
     request: &Request,
     participant_ids: &BTreeSet<&str>,
     diagnostics: &mut Diagnostics,
 ) {
-    let mut rule_ids = BTreeSet::new();
+    let mut rule_scopes: BTreeMap<&str, RuleIdScope<'_>> = BTreeMap::new();
     for (position, rule) in request.rules.iter().enumerate() {
-        if rule.id.trim().is_empty() {
+        let id_empty = rule.id.trim().is_empty();
+        if id_empty {
             diagnostics.errors.push(
                 Diagnostic::new(
                     "rule_id_empty",
@@ -797,15 +817,14 @@ fn check_rules(
                 .with_path(format!("/rules/{position}/id")),
             );
         }
-        if !rule_ids.insert(rule.id.as_str()) {
-            diagnostics.errors.push(
-                Diagnostic::new(
-                    "rule_id_duplicate",
-                    format!("rule ID `{}` appears more than once", rule.id),
-                )
-                .with_path(format!("/rules/{position}/id")),
-            );
-        }
+        // An empty ID is no identity at all, so it claims the ID pool-wide and
+        // collides with every other empty one however each rule's `who` is scoped.
+        let scope = if id_empty {
+            None
+        } else {
+            explicit_participant_ids(&rule.who)
+        };
+        claim_rule_id(&mut rule_scopes, position, rule, scope, diagnostics);
         check_rule_zones(db, request, position, rule, diagnostics);
         // `late_after` is the evening threshold and `not_before` the next
         // morning's, so a rule whose late threshold is not after its early one has
@@ -857,6 +876,73 @@ fn check_rules(
             }
         }
     }
+}
+
+/// Claims `rule`'s ID for the participants `scope` says it can select, reporting
+/// a conservative global collision or a participant two scoped rules share.
+///
+/// `scope` is `None` for a rule that bounds no participant IDs — including an
+/// empty ID, which is no identity at all — so it claims the ID outright: whoever
+/// held it before is a duplicate, and every later rule of the same ID collides.
+fn claim_rule_id<'a>(
+    rule_scopes: &mut BTreeMap<&'a str, RuleIdScope<'a>>,
+    position: usize,
+    rule: &'a Rule,
+    scope: Option<BTreeSet<&'a str>>,
+    diagnostics: &mut Diagnostics,
+) {
+    let Some(ids) = scope else {
+        if rule_scopes
+            .insert(rule.id.as_str(), RuleIdScope::Global)
+            .is_some()
+        {
+            push_rule_id_duplicate(position, rule.id.as_str(), None, diagnostics);
+        }
+        return;
+    };
+    match rule_scopes.entry(rule.id.as_str()) {
+        Entry::Vacant(entry) => {
+            entry.insert(RuleIdScope::Scoped(ids));
+        }
+        Entry::Occupied(mut entry) => match entry.get_mut() {
+            // A global claim proves a collision, but not which participants the
+            // earlier rule actually selects. Only scoped intersections name one.
+            RuleIdScope::Global => {
+                push_rule_id_duplicate(position, rule.id.as_str(), None, diagnostics);
+            }
+            RuleIdScope::Scoped(seen) => {
+                if let Some(overlap) = ids.intersection(seen).next().copied() {
+                    push_rule_id_duplicate(position, rule.id.as_str(), Some(overlap), diagnostics);
+                }
+                // The ID is now claimed for every participant either rule selects,
+                // so a third rule overlapping any of them is caught too.
+                seen.extend(ids);
+            }
+        },
+    }
+}
+
+/// Reports the rule at `position` reusing an ID another rule already claimed.
+///
+/// `overlap` names a participant in both explicit ID bounds, which the message
+/// states so a caller sees why the two cannot share the ID rather than only that
+/// it is taken.
+fn push_rule_id_duplicate(
+    position: usize,
+    id: &str,
+    overlap: Option<&str>,
+    diagnostics: &mut Diagnostics,
+) {
+    let message = match overlap {
+        Some(overlap) => format!(
+            "rule ID `{id}` appears more than once: the rules' explicit participant scopes both \
+             include `{overlap}`"
+        ),
+        None => format!("rule ID `{id}` appears more than once"),
+    };
+    diagnostics.errors.push(
+        Diagnostic::new("rule_id_duplicate", message).with_path(format!("/rules/{position}/id")),
+    );
 }
 
 /// The zones a rule names, and the entries a status policy has to be able to
@@ -2313,7 +2399,7 @@ mod tests {
         Requirement, Rule, RuleKind, Span, StatusEffect, StatusPolicy, StatusPolicyEntry, Term,
         Travel, ZonePeriod,
     };
-    use crate::tags::{Selector, Tag};
+    use crate::tags::{Role, Selector, Tag};
     use crate::time::{
         Date, Duration, Instant, RuleZone, TimeOfDay, WallEnd, WallRange, Weekday, Weekdays,
         WindowSpec, ZoneName,
@@ -2478,6 +2564,158 @@ mod tests {
         assert_eq!(
             path(&engine.validate(&request), "participant_unknown").as_deref(),
             Some("/goal/parts/0/travel/by_participant/x~1y")
+        );
+    }
+
+    /// A rule ID collides with another only while the two rules can judge the
+    /// same participant: disjoint explicit ID sets keep both, and a rule that
+    /// bounds no IDs keeps the ID to itself.
+    #[test]
+    fn rule_ids_may_repeat_only_for_disjoint_participants() {
+        let engine = engine();
+        let ids = |named: &[&str]| Selector::Ids(named.iter().map(|id| (*id).to_owned()).collect());
+        let buffer = |who: Selector| {
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default())).with_who(who)
+        };
+        // The part names `ana`; `bo` and `cy` are extra hosts the same request
+        // knows about, so a rule can scope itself to any of them.
+        let mut request = base();
+        request.participants.push(Participant::new("bo", zone()));
+        request.participants.push(Participant::new("cy", zone()));
+
+        // Bare `ids` sets that do not meet keep the ID.
+        request.rules = vec![buffer(ids(&["ana"])), buffer(ids(&["bo"]))];
+        assert!(
+            engine.validate(&request).errors.is_empty(),
+            "disjoint `ids` sets share an ID"
+        );
+
+        // So does an `andWho`-style `all`, which bounds the ID through its `ids`
+        // clause alone, and an `any` whose every clause names IDs.
+        request.rules = vec![
+            buffer(Selector::All(vec![
+                Selector::Role(Role::Host),
+                ids(&["ana"]),
+            ])),
+            buffer(ids(&["bo"])),
+            buffer(Selector::Any(vec![ids(&["cy"])])),
+        ];
+        assert!(
+            engine.validate(&request).errors.is_empty(),
+            "three rules on one ID, each bounded to its own participants"
+        );
+
+        // `exceptWho(ids(...))` leaves the IDs the rule keeps.
+        request.rules = vec![
+            buffer(Selector::All(vec![
+                ids(&["ana", "bo"]),
+                Selector::Not(Box::new(ids(&["bo"]))),
+            ])),
+            buffer(ids(&["bo"])),
+        ];
+        assert!(
+            engine.validate(&request).errors.is_empty(),
+            "subtracting `bo` leaves `ana`, so `bo`'s rule is disjoint"
+        );
+
+        // A shared participant is a duplicate, and the message names it.
+        request.rules = vec![buffer(ids(&["ana", "bo"])), buffer(ids(&["bo"]))];
+        let diagnostics = engine.validate(&request);
+        assert_eq!(
+            path(&diagnostics, "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+        let message = diagnostics
+            .errors
+            .iter()
+            .find(|finding| finding.code() == "rule_id_duplicate")
+            .map(|finding| finding.message().to_owned())
+            .expect("the overlap is reported");
+        assert!(
+            message.contains("`bo`"),
+            "the overlap names the participant both rules select: {message}"
+        );
+
+        // The same participant twice, in either order of the two forms.
+        request.rules = vec![buffer(ids(&["ana"])), buffer(ids(&["ana"]))];
+        assert_eq!(
+            path(&engine.validate(&request), "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+        // A third rule is checked against every earlier claim, not only the
+        // immediately preceding rule: this one meets the first but not the second.
+        request.rules = vec![
+            buffer(ids(&["ana"])),
+            buffer(ids(&["bo"])),
+            buffer(ids(&["ana"])),
+        ];
+        assert_eq!(
+            path(&engine.validate(&request), "rule_id_duplicate").as_deref(),
+            Some("/rules/2/id")
+        );
+        request.rules = vec![
+            buffer(ids(&["ana"])),
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default())),
+        ];
+        assert_eq!(
+            path(&engine.validate(&request), "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+        request.rules = vec![
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default())),
+            buffer(ids(&["ana"])),
+        ];
+        assert_eq!(
+            path(&engine.validate(&request), "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+
+        // A pool-wide duplicate is still one ID twice, even with no participants
+        // at all to scope anything to.
+        request.participants.clear();
+        request.rules = vec![
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default())),
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default())),
+        ];
+        assert_eq!(
+            path(&engine.validate(&request), "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+
+        // An empty ID is no identity at all, so two scoped rules still collide.
+        request.rules = vec![buffer(ids(&["ana"])), buffer(ids(&["bo"]))];
+        for rule in &mut request.rules {
+            rule.id = " ".to_owned();
+        }
+        let diagnostics = engine.validate(&request);
+        assert_eq!(
+            path(&diagnostics, "rule_id_duplicate").as_deref(),
+            Some("/rules/1/id")
+        );
+    }
+
+    #[test]
+    fn a_pool_wide_collision_does_not_invent_an_overlapping_participant() {
+        let engine = engine();
+        let mut request = base();
+        request.rules = vec![
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default()))
+                .with_who(Selector::Tag(tag("team/absent"))),
+            Rule::new("buffer", RuleKind::Clearance(Clearance::default()))
+                .with_who(Selector::ids(["ana"])),
+        ];
+
+        let diagnostics = engine.validate(&request);
+        let duplicate = diagnostics
+            .errors
+            .iter()
+            .find(|finding| finding.code() == "rule_id_duplicate")
+            .expect("the unbounded and scoped rules collide conservatively");
+        assert_eq!(duplicate.path(), Some("/rules/1/id"));
+        assert_eq!(
+            duplicate.message(),
+            "rule ID `buffer` appears more than once",
+            "the tag-scoped rule selects nobody, so it cannot select `ana`"
         );
     }
 
