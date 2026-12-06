@@ -16,11 +16,10 @@
  * version, its marker constants, its preset builders and its generated types — and
  * raises the structured failure on the first engine call, which is where a caller
  * can catch it. The presets subpath is the extreme case of the same rule: it loads no
- * module at all, so it builds rules out of a package that has none. Its purity has a
- * second half that neither the Node lane nor the Bun lane can see at runtime — both
- * provide every Node built-in, so a stray `node:` import in that graph would resolve
- * here and fail in the browser bundle the subpath exists for — and the last case here
- * reads the shipped graph itself to keep it that way.
+ * module at all, so it builds rules out of a package that has none, and the browser
+ * integration suite (`integration/web/test/presets-pure.test.ts`) proves it bundles
+ * and executes in real Chromium, Firefox and WebKit with no Node built-ins and no
+ * WebAssembly initialization.
  *
  * Each case copies the published `dist/` and the manifest beside it into a temporary
  * directory and damages the module there, so the checked-in build every other case
@@ -36,10 +35,9 @@
  */
 
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isBuiltin } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -114,51 +112,6 @@ function thrown(call) {
     return error;
   }
   assert.fail("the first engine call imported a package with no loadable module");
-}
-
-/**
- * The import specifiers `text` names, as written.
- *
- * Only module syntax is read: a statement line has to begin with `import`/`export` and
- * name its target after `from`, a side-effect import has to begin with `import`, or a
- * dynamic `import(…)` supplies one. Anything else in the file — an `export const` whose
- * value is a string, a specifier written inside a doc comment — is a value or a mention,
- * not an import, and the built files carry both.
- */
-function specifiers(text) {
-  const named = [];
-  for (const match of text.matchAll(
-    /^[ \t]*(?:import|export)\s[^\n]*?\bfrom\s*["']([^"']+)["']|^[ \t]*import\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/gm,
-  )) {
-    named.push(match[1] ?? match[2] ?? match[3]);
-  }
-  return named;
-}
-
-/**
- * Every module `entry` reaches through relative imports, as `{ file, specifiers }`.
- *
- * The walk starts at the shipped file a consumer imports and follows only what it
- * actually reaches, so a module that lives in `dist/` but is not on this path — the
- * loader, the adapters, the web loader — is not counted as part of it.
- */
-function graph(entry) {
-  const reached = new Map();
-  const pending = [entry];
-  while (pending.length > 0) {
-    const file = pending.pop();
-    if (reached.has(file)) {
-      continue;
-    }
-    const named = specifiers(readFileSync(file, "utf8"));
-    reached.set(file, named);
-    for (const specifier of named) {
-      if (specifier.startsWith(".")) {
-        pending.push(join(dirname(file), specifier));
-      }
-    }
-  }
-  return reached;
 }
 
 test("a package whose module was never built imports, and fails on the first engine call", async () => {
@@ -397,52 +350,4 @@ test("the adapters' constants answer from a package whose module was never built
     // module, but a conversion still has to say why it cannot run.
     assertLegible(thrown(() => graph.calendarViewToBlocks({ value: [] }, "UTC")), "a conversion");
   });
-});
-
-test("the presets module graph names no Node built-in and no bare specifier", () => {
-  // The `opportune/presets` promise has two halves: no WebAssembly (the case above
-  // proves it from a package whose module is absent) and a graph a browser bundle can
-  // resolve from the package alone. The second half is the one no lane can fail at
-  // runtime: Node and Bun both provide every built-in, so a `node:` import added to
-  // `sugar.ts` or `presets.ts` would resolve under `npm test`, under `bun test`, and
-  // even under the packed consumer spawned with `--conditions=browser` — and break only
-  // in the bundle the subpath exists for. The same is true of a bare specifier: `#wasm`
-  // or a dependency name would be resolved by the loader's manifest in Node and by a
-  // bundler's rules here, not by this subpath's own relative graph. The shipped graph is
-  // what a bundler parses, so the shipped graph is what is read here.
-  const presets = graph(join(DIST, "presets-entry.js"));
-  const builtins = [...presets].flatMap(([file, named]) =>
-    named
-      .filter((specifier) => isBuiltin(specifier))
-      .map((specifier) => `${file.slice(DIST.length + 1)} imports ${specifier}`),
-  );
-  assert.deepEqual(
-    builtins,
-    [],
-    "`opportune/presets` reaches a Node built-in, so a browser bundle cannot load it:",
-  );
-  const bare = [...presets].flatMap(([file, named]) =>
-    named
-      .filter((specifier) => !specifier.startsWith(".") && !isBuiltin(specifier))
-      .map((specifier) => `${file.slice(DIST.length + 1)} imports ${specifier}`),
-  );
-  assert.deepEqual(
-    bare,
-    [],
-    "`opportune/presets` reaches a bare specifier, so a browser bundle must resolve it " +
-      "from elsewhere rather than from the subpath's own relative graph:",
-  );
-  // The walk is not vacuous, and it is not reading the whole tree: the engine's own
-  // loader is the one that names Node built-ins, and the same walk finds them there.
-  const engine = graph(join(DIST, "wasm-node.js"));
-  assert.ok(
-    [...engine.values()].flat().includes("node:module"),
-    "the walk finds the loader's own `node:module` import, so its silence about the presets means something",
-  );
-  for (const loader of ["wasm.js", "wasm-node.js"]) {
-    assert.ok(
-      !presets.has(join(DIST, loader)),
-      "the presets graph reaches the loader, so it is no longer pure TypeScript",
-    );
-  }
 });

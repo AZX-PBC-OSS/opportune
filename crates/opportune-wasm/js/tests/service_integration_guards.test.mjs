@@ -22,7 +22,7 @@
  */
 
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -44,6 +44,7 @@ import {
   weeklyHours,
 } from "../dist/index.js";
 import { calendarViewToBlocks, workingHoursToRule } from "../dist/adapters/graph.js";
+import { KNOWN_ERROR_CODES } from "../dist/vocabulary.js";
 
 /** The package root this suite belongs to, the built tree, and the glue the loader resolves. */
 const PACKAGE = join(import.meta.dirname, "..");
@@ -200,18 +201,14 @@ test("a provider payload the application fetched is a server failure, not a 422"
   assert.equal(httpStatusForError(new OpportuneError("invalid_type", "bad")), 422);
 });
 
-/** The module that states the codes, read as source because a union is not a value. */
-const VOCABULARY = join(import.meta.dirname, "..", "src", "vocabulary.ts");
-
 /**
  * Every code `OpportuneErrorCode` states, and the status the package answers with.
  *
  * `500` is the server's own failure — the deployment, the compiled module, the
  * engine's configuration, or a provider payload the application fetched. `422` is a
- * document the caller sent, with the pointer saying which field. The map is
- * exhaustive by construction: the case below compares its keys against the union's
- * own literals, so a code added to `vocabulary.ts` without a status here fails
- * instead of silently defaulting.
+ * document the caller sent, with the pointer saying which field. The map is compared
+ * directly against `KNOWN_ERROR_CODES` (the runtime tuple `OpportuneErrorCode` derives
+ * from), while `tsc` also enforces completeness in `src/errors.ts`.
  */
 const HTTP_STATUS = {
   // The server or deployment: nothing a caller's document can fix.
@@ -255,38 +252,16 @@ const SERVER_ONLY = [
   "tzdb_version_without_directory",
 ];
 
-/**
- * The literals `vocabulary.ts` states for `OpportuneErrorCode`.
- *
- * Read from the source rather than imported, because the union ends in
- * `(string & {})`: no value enumerates it, and the point of the case is that the
- * list is the declaration's rather than a copy of it.
- */
-function declaredCodes() {
-  const source = readFileSync(VOCABULARY, "utf8");
-  const start = source.indexOf("export type OpportuneErrorCode =");
-  assert.notEqual(start, -1, "vocabulary.ts declares `OpportuneErrorCode`");
-  const end = source.indexOf(";", start);
-  assert.notEqual(end, -1, "the `OpportuneErrorCode` union ends with a semicolon");
-  // Every string literal inside the declaration is a code, wherever the formatter puts it:
-  // one per line with a leading `|`, several on one line, or the first literal beside the
-  // `=`. Requiring a leading `|` per line made the extraction depend on formatting rather
-  // than on the union, which is what this case exists to read. The open tail is
-  // `(string & {})`, so it contributes no literal.
-  return [...source.slice(start, end).matchAll(/"([a-z0-9_]+)"/g)].map(([, code]) => code);
-}
-
 test("every error code the package states answers the status it is classified as", () => {
   // The classification is what HTTP middleware branches on, so a code that moved
   // between the two answers is a client-facing behaviour change: a client told `500`
   // retries, one told `422` learns its document was wrong. Every code the package can
   // carry is pinned rather than the handful a reviewer remembers.
-  const declared = declaredCodes();
-  assert.notDeepEqual(declared, [], "the union's literals were read from `vocabulary.ts`");
+  assert.notDeepEqual([...KNOWN_ERROR_CODES], [], "KNOWN_ERROR_CODES is non-empty");
   assert.deepEqual(
-    [...declared].sort(),
+    [...KNOWN_ERROR_CODES].sort(),
     Object.keys(HTTP_STATUS).sort(),
-    "`OpportuneErrorCode` states a code this case does not classify, or classifies one it no longer states",
+    "`KNOWN_ERROR_CODES` states a code this case does not classify, or classifies one it no longer states",
   );
   for (const [code, status] of Object.entries(HTTP_STATUS)) {
     assert.equal(httpStatusForError(new OpportuneError(code, "a rejection")), status, code);

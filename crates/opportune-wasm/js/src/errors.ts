@@ -34,7 +34,7 @@
  */
 
 import type { Diagnostic } from "./generated/types.js";
-import type { OpportuneErrorCode } from "./vocabulary.js";
+import type { KnownOpportuneErrorCode, OpportuneErrorCode } from "./vocabulary.js";
 
 /**
  * A rejected request, document or engine configuration.
@@ -99,31 +99,56 @@ export function rejection(code: OpportuneErrorCode, message: string, cause?: unk
 }
 
 /**
- * Error codes naming a server or deployment failure rather than invalid caller input.
+ * Exhaustive HTTP status classification for every literal in {@link OpportuneErrorCode}.
  *
- * Each names something no field of a caller's request can fix: engine configuration
+ * `satisfies Record<KnownOpportuneErrorCode, 422 | 500>` makes adding a code to
+ * `vocabulary.ts` without classifying it a compile error.
+ *
+ * `500` names something no field of a caller's request can fix: engine configuration
  * or limits, the WASM module or runtime, JSON serialization, argument checking, or a
- * provider payload the application fetched itself and could not read. A Graph or
- * Google payload is the server's own integration input — the route asked the
- * provider for it — so a document the adapter cannot read is the deployment's
- * failure rather than the visitor's, which is the line the Python binding draws too.
+ * provider payload the application fetched itself and could not read. `422` names a
+ * caller-supplied document the wire layer refused.
  */
-const SERVER_ERROR_CODES: ReadonlySet<string> = new Set([
-  "argument_not_utf8",
-  "engine_disposed",
-  "invalid_argument",
-  "invalid_limits",
-  "payload_invalid",
-  "serialization_failed",
-  "tzdb_bundled_unavailable",
+const KNOWN_ERROR_HTTP_STATUS = {
+  argument_not_utf8: 500,
+  engine_disposed: 500,
+  invalid_argument: 500,
+  invalid_limits: 500,
+  payload_invalid: 500,
+  serialization_failed: 500,
+  tzdb_bundled_unavailable: 500,
+  unsupported_runtime: 500,
+  unsupported_schema_version: 500,
+  wasm_error: 500,
+  wasm_unavailable: 500,
+  duplicate_field: 422,
+  invalid_json: 422,
+  invalid_length: 422,
+  invalid_request: 422,
+  invalid_shape: 422,
+  invalid_type: 422,
+  invalid_value: 422,
+  missing_field: 422,
+  unknown_field: 422,
+  unknown_variant: 422,
+} as const satisfies Record<KnownOpportuneErrorCode, 422 | 500>;
+
+/**
+ * Native-engine `tzdb_*` deployment codes that arrive via the open `(string & {})`
+ * tail when a service runs the Rust or Python engine alongside this package.
+ */
+const NATIVE_SERVER_ERROR_CODES = [
   "tzdb_directory_unusable",
   "tzdb_not_configured",
   "tzdb_version_missing",
   "tzdb_version_without_directory",
-  "unsupported_runtime",
-  "unsupported_schema_version",
-  "wasm_error",
-  "wasm_unavailable",
+] as const;
+
+const SERVER_ERROR_CODES: ReadonlySet<string> = new Set([
+  ...Object.entries(KNOWN_ERROR_HTTP_STATUS)
+    .filter(([, status]) => status === 500)
+    .map(([code]) => code),
+  ...NATIVE_SERVER_ERROR_CODES,
 ]);
 
 /**

@@ -16,6 +16,38 @@
 import type { Status } from "./generated/types.js";
 
 /**
+ * The error codes this package and the wire shape reader raise, as a runtime tuple so
+ * both the {@link OpportuneErrorCode} open union and the HTTP status classification
+ * derive from one source of truth.
+ */
+export const KNOWN_ERROR_CODES = [
+  "argument_not_utf8",
+  "duplicate_field",
+  "engine_disposed",
+  "invalid_argument",
+  "invalid_json",
+  "invalid_length",
+  "invalid_limits",
+  "invalid_request",
+  "invalid_shape",
+  "invalid_type",
+  "invalid_value",
+  "missing_field",
+  "payload_invalid",
+  "serialization_failed",
+  "tzdb_bundled_unavailable",
+  "unknown_field",
+  "unknown_variant",
+  "unsupported_runtime",
+  "unsupported_schema_version",
+  "wasm_error",
+  "wasm_unavailable",
+] as const;
+
+/** The closed union of error codes listed in {@link KNOWN_ERROR_CODES}. */
+export type KnownOpportuneErrorCode = (typeof KNOWN_ERROR_CODES)[number];
+
+/**
  * A stable code a rejection carries, in an `OpportuneError`'s `code`.
  *
  * The literals are the codes this package and the wire's shape reader raise: a
@@ -28,29 +60,7 @@ import type { Status } from "./generated/types.js";
  *
  * Match on the code, never on the message: the text may be reworded.
  */
-export type OpportuneErrorCode =
-  | "argument_not_utf8"
-  | "duplicate_field"
-  | "engine_disposed"
-  | "invalid_argument"
-  | "invalid_json"
-  | "invalid_length"
-  | "invalid_limits"
-  | "invalid_request"
-  | "invalid_shape"
-  | "invalid_type"
-  | "invalid_value"
-  | "missing_field"
-  | "payload_invalid"
-  | "serialization_failed"
-  | "tzdb_bundled_unavailable"
-  | "unknown_field"
-  | "unknown_variant"
-  | "unsupported_runtime"
-  | "unsupported_schema_version"
-  | "wasm_error"
-  | "wasm_unavailable"
-  | (string & {});
+export type OpportuneErrorCode = KnownOpportuneErrorCode | (string & {});
 
 /**
  * How a block on a participant's calendar affects availability.
