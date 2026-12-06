@@ -12,11 +12,11 @@
     "test": "tsc -p tsconfig.json && vitest run"
   },
   "devDependencies": {
-    "@vitest/browser-playwright": "5.1.1",
+    "@vitest/browser-playwright": "5.1.2",
     "esbuild": "0.28.2",
     "playwright": "1.65.1",
     "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1"
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   }
 }
