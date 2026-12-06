@@ -11,6 +11,14 @@ Both checks run in CI and in the publish workflow's verify job against the tagge
 
 `deny.toml`'s `[licenses] allow` is the authoritative default list — MIT, Apache-2.0, `Apache-2.0 WITH LLVM-exception`, and the two Unicode data license identifiers. A crate offering `Unlicense OR MIT` (such as `jiff`) satisfies the list through MIT. `deny.minimal.toml` drops `Unicode-DFS-2016`, which is only pulled in by the optional `windows-zones` feature.
 
+## Release-age cooldown
+
+All three package managers enforce a 48-hour (2-day) release-age cooldown so dependency resolution never adopts a release published within the last two days:
+
+- **Cargo**: `.cargo/config.toml` sets `global-min-publish-age = "2 days"` under `[registry]`.
+- **npm**: `.npmrc` in `crates/opportune-wasm/js` and both `crates/opportune-wasm/integration/{workerd,web}` harnesses sets `min-release-age=2` and `ignore-scripts=true`, disabling dependency lifecycle scripts by default for local and CI installs alike.
+- **uv**: `crates/opportune-py/pyproject.toml` sets `exclude-newer = "48 hours"` under `[tool.uv]`.
+
 ## Rust dependencies
 
 The workspace pins its toolchain in `rust-toolchain.toml` and commits one `Cargo.lock` covering all crates; CI builds with `--locked` so dependency updates are always explicit in review. The minimum supported Rust version (MSRV) is set by the strictest dependency and tested in CI on that exact toolchain.
@@ -26,7 +34,7 @@ In-house implementations are used only where general-purpose crates carry differ
 
 ## npm dependencies
 
-The `opportune` npm package has zero runtime dependencies: the compiled `.wasm` module and generated TypeScript wrapper ship inside the tarball. Everything listed in `crates/opportune-wasm/js/package.json` (`typescript`, `json-schema-to-typescript`, `publint`, `@arethetypeswrong/cli`, and `@types/node`) is a `devDependency` and is omitted from the published tarball. TypeScript 7's native `tsc` performs compilation and strict type-checking. CI installs from the committed `package-lock.json` via `npm ci --ignore-scripts`.
+The `opportune` npm package has zero runtime dependencies: the compiled `.wasm` module and generated TypeScript wrapper ship inside the tarball. Everything listed in `crates/opportune-wasm/js/package.json` (`typescript`, `json-schema-to-typescript`, `publint`, `@arethetypeswrong/cli`, and `@types/node`) is a `devDependency` and is omitted from the published tarball. TypeScript 7's native `tsc` performs compilation and strict type-checking. CI installs from the committed `package-lock.json` via `npm ci --ignore-scripts`, reinforced by `ignore-scripts=true` and `min-release-age=2` in `.npmrc` (excluded from the published tarball).
 
 The two runtime-integration harnesses under `crates/opportune-wasm/integration/{workerd,web}` are private npm projects — `"private": true`, outside `package.json#files`, never published — each with its own committed lockfile: `@cloudflare/vitest-plugin`, `workerd` and Vitest for the Workers lane, and Vitest Browser Mode, `@vitest/browser-playwright`, Playwright, Vite and `esbuild` for the browser lane. `make test-wasm-{workerd,web}` installs both with `--ignore-scripts`, and Playwright's browser binaries arrive through the Playwright CLI rather than a lifecycle script.
 

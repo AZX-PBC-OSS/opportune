@@ -16,9 +16,10 @@
 import type { Status } from "./generated/types.js";
 
 /**
- * The error codes this package and the wire shape reader raise, as a runtime tuple so
- * both the {@link OpportuneErrorCode} open union and the HTTP status classification
- * derive from one source of truth.
+ * The known error codes for this package and the wire shape reader — including
+ * actively raised codes and retained compatibility codes such as
+ * `unsupported_runtime` — as a runtime tuple so both the {@link OpportuneErrorCode}
+ * open union and the HTTP status classification derive from one source of truth.
  */
 export const KNOWN_ERROR_CODES = [
   "argument_not_utf8",

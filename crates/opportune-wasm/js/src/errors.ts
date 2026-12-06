@@ -99,7 +99,7 @@ export function rejection(code: OpportuneErrorCode, message: string, cause?: unk
 }
 
 /**
- * Exhaustive HTTP status classification for every literal in {@link OpportuneErrorCode}.
+ * Exhaustive HTTP status classification for every literal in {@link KnownOpportuneErrorCode}.
  *
  * `satisfies Record<KnownOpportuneErrorCode, 422 | 500>` makes adding a code to
  * `vocabulary.ts` without classifying it a compile error.

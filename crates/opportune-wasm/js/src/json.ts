@@ -14,6 +14,7 @@
  */
 
 import { OpportuneError, reason, rejection } from "./errors.js";
+import type { KnownOpportuneErrorCode } from "./vocabulary.js";
 
 /**
  * `value` as a JSON object, or `undefined` when it is any other JSON value.
@@ -294,7 +295,7 @@ export function utf8Text(text: string, what: string): string {
  * JavaScript callers are not type-checked, so both are checked here rather than
  * left to throw from `String.prototype.isWellFormed` or from the call itself.
  */
-function utf8(value: string, code: string, what: string): string {
+function utf8(value: string, code: KnownOpportuneErrorCode, what: string): string {
   if (typeof value !== "string") {
     throw rejection(
       "invalid_type",

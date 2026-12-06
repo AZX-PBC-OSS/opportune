@@ -16,10 +16,12 @@
  * version, its marker constants, its preset builders and its generated types — and
  * raises the structured failure on the first engine call, which is where a caller
  * can catch it. The presets subpath is the extreme case of the same rule: it loads no
- * module at all, so it builds rules out of a package that has none, and the browser
- * integration suite (`integration/web/test/presets-pure.test.ts`) proves it bundles
- * and executes in real Chromium, Firefox and WebKit with no Node built-ins and no
- * WebAssembly initialization.
+ * module at all, so it builds rules out of a package that has none; the `esbuild`
+ * browser-bundle artifact gate (`integration/web/vitest.config.ts`) verifies that the
+ * bundled `opportune/presets` graph pulls no Node built-ins, external bare specifiers,
+ * or WASM/loader modules, while the real browser execution suite
+ * (`integration/web/test/presets-pure.test.ts`) runs it in Chromium, Firefox and
+ * WebKit without initializing WebAssembly.
  *
  * Each case copies the published `dist/` and the manifest beside it into a temporary
  * directory and damages the module there, so the checked-in build every other case
