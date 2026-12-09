@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Engine, OpportuneError } from "opportune";
+import { Engine, OpportuneError, safeParseRule } from "opportune";
 import { init, initSync } from "opportune/web";
 import wasmUrl from "opportune/opportune_wasm_bg.wasm?url";
 
@@ -21,6 +21,17 @@ describe("opportune web loader state", () => {
       expect(error).toBeInstanceOf(OpportuneError);
       expect((error as OpportuneError).code).toBe("wasm_unavailable");
       expect((error as OpportuneError).message).toContain("opportune/web");
+    }
+
+    // The non-throwing wrappers return only a document the wire layer refused. A
+    // module that has not been initialised is a deployment failure, so it is still
+    // thrown rather than answered as `{ ok: false }` a route would report as a 422.
+    try {
+      safeParseRule({ id: "r_min", kind: "lead_time", params: { min: "4h" } });
+      expect.unreachable("safeParseRule() before init() must fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(OpportuneError);
+      expect((error as OpportuneError).code).toBe("wasm_unavailable");
     }
 
     try {

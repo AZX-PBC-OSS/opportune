@@ -58,6 +58,7 @@ export interface WasmEngine {
 export interface WasmModule {
   readonly WasmEngine: new (limitsJson?: string | null) => WasmEngine;
   readonly version: () => string;
+  readonly schema_version: () => number;
   readonly default_limits_json: () => string;
   readonly upgrade_rule_json: (ruleJson: string, fromVersion: number) => string;
   readonly upgrade_calendar_json: (calendarJson: string, fromVersion: number) => string;

@@ -237,6 +237,18 @@ pub fn version() -> String {
     opportune::VERSION.to_owned()
 }
 
+/// The request/answer schema version this build reads and writes.
+///
+/// This is the version [`upgrade_rule_json`], [`upgrade_calendar_json`] and
+/// [`upgrade_goal_json`] accept, and the one a response's `meta.schema` carries,
+/// so a persistence layer stores the number beside a document without hardcoding
+/// it.
+#[wasm_bindgen]
+#[must_use]
+pub fn schema_version() -> u32 {
+    opportune_json::SCHEMA_VERSION
+}
+
 /// The engine's own default limits as the JSON document a caller starts from.
 ///
 /// The document comes from [`opportune::Limits::default`], so the defaults a

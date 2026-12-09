@@ -166,6 +166,15 @@ fn the_version_export_names_the_core_crate_this_module_was_built_from() {
 }
 
 #[test]
+fn the_schema_version_export_is_the_wire_layers_own() {
+    assert_eq!(
+        opportune_wasm::schema_version(),
+        opportune_json::SCHEMA_VERSION,
+        "the exported version is the one the upgrade exports read",
+    );
+}
+
+#[test]
 fn the_default_limits_document_is_the_one_the_engine_reads() {
     let document = opportune_wasm::default_limits_json().expect("the limits document writes");
     let limits = json(&document);

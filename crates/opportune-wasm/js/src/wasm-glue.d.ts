@@ -19,6 +19,7 @@ import type { WasmModule } from "./wasm.js";
 
 export declare const WasmEngine: WasmModule["WasmEngine"];
 export declare const version: WasmModule["version"];
+export declare const schema_version: WasmModule["schema_version"];
 export declare const default_limits_json: WasmModule["default_limits_json"];
 export declare const upgrade_rule_json: WasmModule["upgrade_rule_json"];
 export declare const upgrade_calendar_json: WasmModule["upgrade_calendar_json"];

@@ -366,7 +366,7 @@ scope host-only rules), `calendar_unknown` is host-only, and multi-seat group
 classes belong in the application or as `Resource` seats rather than a `cap`. See
 [product-model constraints](api.md#product-model-constraints-in-v1).
 
-### Limits, upgrades, and constants
+### Limits, document parsing, upgrades, and constants
 
 Customize request-size limits starting from the engine's defaults via `limitsWith` or `defaultLimits()`:
 
@@ -381,8 +381,9 @@ console.log(engine.tzdbVersion);   // the version a response's `meta.tzdb` repor
 
 `defaultLimits()` covers all ten caps: participants, blocks per participant, zone periods per participant (`max_zone_periods_per_participant`), rules, occurrences, requirement slots/terms, search window days, candidate starts, `explain.limit`, and maximum duration. `new Engine(limits)` throws `OpportuneError` with code `invalid_limits` (classified `500`) when the document is not one the engine reads; a field set to `undefined` or `null` reads as the default, including every field of `limitsWith({...})`.
 
-- `upgradeRule`, `upgradeCalendar`, and `upgradeGoal` migrate stored documents from earlier wire schema versions.
-- `VERSION`, `MARKER_TAGS`, and `MARKER_EVENT_KEY` expose the engine version and extended-property marker names without instantiating WebAssembly.
+- `parseRule`, `parseCalendar`, and `parseGoal` validate plain objects already known to be at this build's `SCHEMA_VERSION` (such as a current API request body or newly authored configuration) and return the canonical form with the wire layer's own error codes and JSON pointers; strings and non-plain objects are refused with `invalid_type` rather than sniffed. `safeParseRule`, `safeParseCalendar`, and `safeParseGoal` return `{ ok: true, value }` or `{ ok: false, error }` for a document rejected with a `422` error, and still throw when the engine or the module itself failed.
+- `upgradeRule`, `upgradeCalendar`, and `upgradeGoal` migrate persisted documents stored with a recorded schema version. Persisted documents (whether stored as JSON text or re-serialized from a parsed JSON column) must go through `upgradeRule`, `upgradeCalendar`, or `upgradeGoal` with their stored version so future schema bumps migrate or reject them safely.
+- `VERSION`, `SCHEMA_VERSION`, `MARKER_TAGS`, and `MARKER_EVENT_KEY` expose the engine version, the request/answer schema version, and the extended-property marker names without instantiating WebAssembly.
 
 ## Graph and Google adapters
 

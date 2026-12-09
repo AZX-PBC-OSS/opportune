@@ -16,6 +16,9 @@ from opportune import (
     error_envelope_from_opportune_error,
     error_envelope_from_validation_error,
     http_status_for_error,
+    parse_calendar,
+    parse_goal,
+    parse_rule,
     presets,
     upgrade_rule,
 )
@@ -56,6 +59,7 @@ vocabulary has to catch.
 CALLER_CODES: tuple[str, ...] = (
     "invalid_json",
     "invalid_request",
+    "invalid_type",
     "marker_tag_invalid",
     "proposal_part_unknown",
     "zone_unknown",
@@ -130,6 +134,33 @@ def test_a_stored_document_this_build_cannot_read_is_a_500_that_names_nothing_in
             lambda: Engine().find_availability(UNKNOWN_ZONE),
             422,
             id="rejected-request",
+        ),
+        pytest.param(
+            lambda: parse_rule({"id": "r_min", "kind": "lead_time", "params": {"min": "1d"}}),
+            422,
+            id="parse-rule-bad-document",
+        ),
+        pytest.param(
+            lambda: parse_calendar(json.dumps({"zone": "UTC"})),  # pyright: ignore[reportArgumentType]
+            422,
+            id="parse-calendar-string",
+        ),
+        pytest.param(
+            lambda: parse_goal(
+                {
+                    "parts": [
+                        {
+                            "duration": "45m",
+                            "requirement": {"all": [{"person": "ana"}]},
+                            "travel": {"by_participant": {1: {"before": "5m"}}},
+                        }
+                    ],
+                    "search_window": ["2027-03-09T15:00Z", "2027-03-10T15:00Z"],
+                    "zone": "UTC",
+                }
+            ),
+            422,
+            id="parse-goal-non-text-key",
         ),
     ],
 )

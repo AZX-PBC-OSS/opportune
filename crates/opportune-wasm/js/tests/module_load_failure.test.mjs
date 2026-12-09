@@ -132,6 +132,13 @@ test("a package whose module was never built imports, and fails on the first eng
       /opportune_wasm_bg\.wasm/,
       "the message names the artefact that is missing, not only the loader beside it",
     );
+    // The non-throwing wrappers catch only a document the wire layer refused. A module
+    // that never loaded is a deployment failure, so it is still thrown rather than
+    // returned as a plausible `{ ok: false }` a route would answer as a client's typo.
+    const parsing = thrown(() =>
+      pkg.safeParseRule({ id: "r_min", kind: "lead_time", params: { min: "4h" } }),
+    );
+    assertLegible(parsing, "a safe parse of an absent module");
     // A package that never loads an engine never learns it has no module, so the
     // failure is the engine's to raise and not the import's.
     assert.equal(typeof pkg.defaultLimits, "function");

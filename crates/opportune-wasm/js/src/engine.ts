@@ -34,17 +34,21 @@
 // than one per deployment target.
 import { wasmModule } from "#wasm";
 
-import { OpportuneError, configurationRejection, reason, rejection } from "./errors.js";
+import { OpportuneError, configurationRejection, httpStatusForError, reason, rejection } from "./errors.js";
+import { SCHEMA_VERSION } from "./constants.js";
 import { asPlainRecord, asRecord, documentText, optionsOf, readDocument, typeName, utf8Text } from "./json.js";
 import { translated, type WasmEngine } from "./wasm.js";
 import type {
+  CalendarSpec,
   Diagnostics,
+  Goal,
   Limits,
   Proposal,
   RangesQuery,
   Request,
   RequiredRanges,
   Response,
+  Rule,
   SlotCheck,
 } from "./generated/types.js";
 
@@ -576,4 +580,142 @@ export function upgradeGoal(goal: string, fromVersion: number): string {
   const goalJson = utf8Text(goal, "the goal");
   const version = schemaVersion(fromVersion);
   return translated(() => wasmModule().upgrade_goal_json(goalJson, version));
+}
+
+/** The outcome of a `safeParse*` call: the canonical document, or its rejection. */
+export type ParseResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: OpportuneError };
+
+/**
+ * `value` as the canonical document `upgrade` reads back.
+ *
+ * Non-plain values (primitives, arrays, `Map`, `Set`, class instances) are
+ * refused up front with `invalid_type` rather than serialized as `{}` or a JSON
+ * string: a `Map` would otherwise serialize to `{}` and surface a misleading
+ * `missing_field` for `kind`, and a string holding persisted JSON text belongs
+ * to {@link upgradeRule} and its siblings rather than being sniffed here.
+ *
+ * Plain objects are written as JSON and handed to the wire layer's own parser
+ * and canonicaliser under this package's schema version, so the answer is the
+ * shape the engine writes rather than a second reading of the value above the
+ * seam.
+ *
+ * The cast in {@link readDocument} is the guarantee the producer owns: the module
+ * wrote this document from the schema the generated type is generated from.
+ */
+function canonical<T extends object>(
+  value: unknown,
+  what: string,
+  upgrade: (json: string, fromVersion: number) => string,
+): T {
+  if (asPlainRecord(value) === undefined) {
+    throw rejection(
+      "invalid_type",
+      `${what} is a document of fields, not a value of type ${typeName(value)}`,
+    );
+  }
+  return readDocument<T>(upgrade(documentText(value, what), SCHEMA_VERSION));
+}
+
+/**
+ * `value` as this schema version's canonical `Rule`.
+ *
+ * Validates a plain object already known to be at this build's `SCHEMA_VERSION`
+ * (such as a current API request body or newly authored configuration). The Rust
+ * wire layer owns every semantic check: a duration with days, an overlapping
+ * window, a duplicated weekday or a sub-minute span is rejected with its own code
+ * and the RFC 6901 pointer of the field. The answer is a fresh object with every
+ * default materialized, so the caller's value can change afterwards without
+ * changing the rule.
+ *
+ * Persisted rules stored with a recorded schema version (whether stored as JSON
+ * text or re-serialized from a parsed JSON column) must go through
+ * {@link upgradeRule} with their stored version.
+ *
+ * @throws OpportuneError when the value is not a valid rule for this schema
+ *   version, carrying the wire layer's `code` and `path`. Strings (including JSON
+ *   text) and non-plain objects are rejected with `invalid_type` rather than
+ *   sniffed.
+ */
+export function parseRule(value: unknown): Rule {
+  return canonical<Rule>(value, "the rule", upgradeRule);
+}
+
+/**
+ * `value` as this schema version's canonical `CalendarSpec`.
+ *
+ * Validates a plain object already known to be at this build's `SCHEMA_VERSION`.
+ * Persisted calendars stored with a recorded schema version must go through
+ * {@link upgradeCalendar} with their stored version.
+ *
+ * @throws OpportuneError when the value is not a valid working calendar for this
+ *   schema version, carrying the wire layer's `code` and `path`. Strings and
+ *   non-plain objects are rejected with `invalid_type`.
+ */
+export function parseCalendar(value: unknown): CalendarSpec {
+  return canonical<CalendarSpec>(value, "the calendar", upgradeCalendar);
+}
+
+/**
+ * `value` as this schema version's canonical `Goal`.
+ *
+ * Validates a plain object already known to be at this build's `SCHEMA_VERSION`.
+ * Persisted goals stored with a recorded schema version must go through
+ * {@link upgradeGoal} with their stored version.
+ *
+ * @throws OpportuneError when the value is not a valid goal for this schema
+ *   version, carrying the wire layer's `code` and `path`. Strings and non-plain
+ *   objects are rejected with `invalid_type`.
+ */
+export function parseGoal(value: unknown): Goal {
+  return canonical<Goal>(value, "the goal", upgradeGoal);
+}
+
+/**
+ * `parse`'s canonical document, or the rejection the caller's value earned.
+ *
+ * Only a `422` rejection (a document the wire layer or plain-object guard
+ * refused) is returned as `{ ok: false }`. A failure of this package or of the
+ * module (`wasm_unavailable`, `wasm_error`, a disposed engine) is rethrown, so
+ * an application never reports a broken deployment as a client's invalid
+ * document.
+ */
+function settled<T>(parse: () => T): ParseResult<T> {
+  try {
+    return { ok: true, value: parse() };
+  } catch (error) {
+    if (error instanceof OpportuneError && httpStatusForError(error) === 422) {
+      return { ok: false, error };
+    }
+    throw error;
+  }
+}
+
+/**
+ * The canonical rule `value` states, or the rejection it earned.
+ *
+ * A rejected document is returned, not thrown, so a request body can be checked
+ * without a `try`. Everything that is not the caller's document (an unavailable
+ * or failing module) is still thrown, so the result cannot read as a client's
+ * mistake. The message on a returned error may be reworded; match on its `code`.
+ */
+export function safeParseRule(value: unknown): ParseResult<Rule> {
+  return settled(() => parseRule(value));
+}
+
+/**
+ * The canonical working calendar `value` states, or the rejection it earned; see
+ * {@link safeParseRule} for what is returned and what is thrown.
+ */
+export function safeParseCalendar(value: unknown): ParseResult<CalendarSpec> {
+  return settled(() => parseCalendar(value));
+}
+
+/**
+ * The canonical goal `value` states, or the rejection it earned; see
+ * {@link safeParseRule} for what is returned and what is thrown.
+ */
+export function safeParseGoal(value: unknown): ParseResult<Goal> {
+  return settled(() => parseGoal(value));
 }

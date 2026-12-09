@@ -1,16 +1,28 @@
 /**
- * The strings the package states without loading the compiled module.
+ * The values the package states without loading the compiled module.
  *
- * A caller reads these to stamp and to `$expand` its own tags and event keys, so the
- * engine's version and the marker names are facts about the package rather than
- * answers it computes: importing `opportune` for one of them, or
+ * A caller reads these to stamp and to `$expand` its own tags and event keys and to
+ * name the schema version it stores documents with, so the engine's version, the
+ * schema version and the marker names are facts about the package rather than answers
+ * it computes: importing `opportune` for one of them, or
  * `opportune/adapters/graph` for the `$expand` value, must not instantiate the 1.5 MB
  * WebAssembly module. This module imports nothing at all, so it reaches no loader,
  * and the package entry and both adapters read their copy from here.
  *
- * Each constant mirrors the value compiled into the WebAssembly module, and the
- * test suite verifies that all six stay in sync across releases.
+ * Each constant mirrors a value the package or the compiled module states, and the
+ * test suite verifies they stay in sync across releases.
  */
+
+/**
+ * The request/answer schema version this package reads and writes.
+ *
+ * It is the version `upgradeRule`, `upgradeCalendar` and `upgradeGoal` accept, and
+ * the one a response's `meta.schema` carries, so a persistence layer stores the
+ * number beside a document without hardcoding it. The parser functions read it from
+ * here, and the test suite pins it against the compiled module's own
+ * `schema_version`.
+ */
+export const SCHEMA_VERSION: number = 1;
 
 /**
  * The version of the `opportune` engine this package was built from, matching

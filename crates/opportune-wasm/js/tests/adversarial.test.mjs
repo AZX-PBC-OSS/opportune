@@ -44,6 +44,7 @@ import {
   MARKER_EVENT_KEY,
   MARKER_TAGS,
   OpportuneError,
+  SCHEMA_VERSION,
   VERSION,
   availableOnly,
   buffers,
@@ -857,6 +858,7 @@ test("the constants the package states without the module are the module's own v
   // the constants against the module the engine these tests call actually loaded.
   const wasm = wasmModule();
   assert.equal(VERSION, wasm.version());
+  assert.equal(SCHEMA_VERSION, wasm.schema_version());
   assert.equal(MARKER_TAGS, wasm.marker_tags());
   assert.equal(MARKER_EVENT_KEY, wasm.marker_event_key());
   assert.equal(EXTENDED_PROPERTY_NAMESPACE_GUID, wasm.graph_extended_property_namespace_guid());
