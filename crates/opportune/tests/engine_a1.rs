@@ -615,16 +615,13 @@ fn a_named_zone_window_is_read_once_while_a_participant_zone_window_follows_each
     ];
     // 00:30Z is 09:30 in Tokyo and 17:30 the previous day in Los Angeles.
     let check = engine()
-        .check_slot(
-            &request,
-            &Proposal {
-                events: vec![ProposalEvent {
-                    part: "main".to_owned(),
-                    start: utc(2027, 6, 14, 0, 30),
-                    assignment: vec![vec!["ana".to_owned()], vec!["bo".to_owned()]],
-                }],
-            },
-        )
+        .check_slot(&request.to_slot_check(Proposal {
+            events: vec![ProposalEvent {
+                part: "main".to_owned(),
+                start: utc(2027, 6, 14, 0, 30),
+                assignment: vec![vec!["ana".to_owned()], vec!["bo".to_owned()]],
+            }],
+        }))
         .unwrap();
     assert!(!check.valid, "the Los Angeles host is not in their morning");
     let cited: Vec<(Option<&str>, opportune::reasons::ReasonCode)> = check

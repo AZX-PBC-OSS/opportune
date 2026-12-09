@@ -568,45 +568,44 @@ fn a_malformed_proposal_points_at_the_field_that_does_not_fit() {
         .push(Participant::attendee("bo", zone()));
     request.goal.parts[0].requirement.terms = vec![Term::person("ana")];
 
-    let check = |proposal: &Proposal| {
+    let check = |proposal: Proposal| {
         engine
-            .check_slot(&request, proposal)
+            .check_slot(&request.to_slot_check(proposal))
             .expect_err("the proposal does not fit")
     };
 
-    let unknown_part = check(&Proposal::single("other", at(0), vec![Vec::new()]));
-    assert_eq!(unknown_part.path(), Some("/events/0/part"));
+    let unknown_part = check(Proposal::single("other", at(0), vec![Vec::new()]));
+    assert_eq!(unknown_part.path(), Some("/proposal/events/0/part"));
     assert_eq!(unknown_part.code(), "proposal_part_unknown");
 
-    let wrong_terms = check(&Proposal::single("main", at(0), Vec::new()));
-    assert_eq!(wrong_terms.path(), Some("/events/0/assignment"));
+    let wrong_terms = check(Proposal::single("main", at(0), Vec::new()));
+    assert_eq!(wrong_terms.path(), Some("/proposal/events/0/assignment"));
     assert_eq!(wrong_terms.code(), "proposal_term_count");
 
-    let wrong_hosts = check(&Proposal::single("main", at(0), vec![Vec::new()]));
-    assert_eq!(wrong_hosts.path(), Some("/events/0/assignment/0"));
+    let wrong_hosts = check(Proposal::single("main", at(0), vec![Vec::new()]));
+    assert_eq!(wrong_hosts.path(), Some("/proposal/events/0/assignment/0"));
     assert_eq!(wrong_hosts.code(), "proposal_host_count");
 
-    let unknown_host = check(&Proposal::single(
+    let unknown_host = check(Proposal::single(
         "main",
         at(0),
         vec![vec!["ghost".to_owned()]],
     ));
-    assert_eq!(unknown_host.path(), Some("/events/0/assignment/0/0"));
+    assert_eq!(
+        unknown_host.path(),
+        Some("/proposal/events/0/assignment/0/0")
+    );
     assert_eq!(unknown_host.code(), "proposal_host_unknown");
 
-    let attendee = check(&Proposal::single(
-        "main",
-        at(0),
-        vec![vec!["bo".to_owned()]],
-    ));
-    assert_eq!(attendee.path(), Some("/events/0/assignment/0/0"));
+    let attendee = check(Proposal::single("main", at(0), vec![vec!["bo".to_owned()]]));
+    assert_eq!(attendee.path(), Some("/proposal/events/0/assignment/0/0"));
     assert_eq!(attendee.code(), "proposal_host_attendee");
 
     // A proposal missing the request's only part.
     let missing = engine
-        .check_slot(&request, &Proposal { events: Vec::new() })
+        .check_slot(&request.to_slot_check(Proposal { events: Vec::new() }))
         .expect_err("the proposal carries no event");
-    assert_eq!(missing.path(), Some("/events"));
+    assert_eq!(missing.path(), Some("/proposal/events"));
     assert_eq!(missing.code(), "proposal_part_missing");
 }
 

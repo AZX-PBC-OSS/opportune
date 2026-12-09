@@ -1377,9 +1377,9 @@ export interface Request {
  * one names.
  *
  * **Confirmation outside the search window:** the hulls cover only instants inside
- * the goal's `search_window`, but `check_slot` ignores that window. Confirming a
- * start outside it needs a new ranges query whose window contains the start,
- * followed by the same initial fetch and event-key closure.
+ * the goal's `search_window`, and a confirmation carries no window of its own.
+ * Confirming a start outside it needs a new ranges query whose window contains the
+ * start, followed by the same initial fetch and event-key closure.
  *
  * **Exact closure unavailable:** a one-pass fetch is key-complete only when every
  * copy of an event has the identical own span; otherwise fetch the full supported
@@ -1494,4 +1494,71 @@ export interface SlotCheck {
    * The request's validation warnings.
    */
   warnings: Diagnostic[];
+}
+/**
+ * What is being booked at confirmation: its parts and its event zone.
+ *
+ * A confirmation carries none of the fields only a search reads, so it has no
+ * search window, grid, candidate list or display zone for the engine to ignore.
+ *
+ * This interface was referenced by `Schema`'s JSON-Schema
+ * via the `definition` "SlotCheckGoal".
+ */
+export interface SlotCheckGoal {
+  /**
+   * The parts of the booking. Version 1 requires exactly one.
+   */
+  parts: Part[];
+  /**
+   * The event zone.
+   */
+  zone: string;
+}
+/**
+ * A request to confirm one proposed booking.
+ *
+ * It carries what confirmation reads and nothing a search would: the goal, the
+ * proposal, and the participants, rules, occurrences, excluded event keys and
+ * calendars the check depends on.
+ *
+ * This interface was referenced by `Schema`'s JSON-Schema
+ * via the `definition` "SlotCheckRequest".
+ */
+export interface SlotCheckRequest {
+  /**
+   * Named working calendars, by name.
+   */
+  calendars?: {
+    [k: string]: CalendarSpec;
+  } | null;
+  /**
+   * The caller's event keys for the events it is moving, which the engine
+   * ignores wherever an existing event would otherwise block time, trigger
+   * `rest` activity or count toward a cap.
+   */
+  exclude_event_keys?: string[] | null;
+  /**
+   * What is being booked.
+   */
+  goal: SlotCheckGoal;
+  /**
+   * The current instant, which the wire rounds up to the next minute.
+   */
+  now: string;
+  /**
+   * The caller's bookings and sessions.
+   */
+  occurrences?: Occurrence[] | null;
+  /**
+   * Everyone the request knows about.
+   */
+  participants?: Participant[] | null;
+  /**
+   * The booking proposed for confirmation.
+   */
+  proposal: Proposal;
+  /**
+   * The final rule list.
+   */
+  rules?: Rule[] | null;
 }

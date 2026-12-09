@@ -1072,7 +1072,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // Confirming it at booking time preserves the holds.
-    let confirmed = engine.check_slot(&request, &offer.to_proposal())?;
+    let confirmed = engine.check_slot(&request.to_slot_check(offer.to_proposal()))?;
     assert!(confirmed.valid);
     assert_eq!(confirmed.reserve.iter().collect::<Vec<_>>(), offer.reserve());
 
@@ -1084,7 +1084,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["bob".to_owned()]],
         }],
     };
-    let refused = engine.check_slot(&request, &too_soon)?;
+    let refused = engine.check_slot(&request.to_slot_check(too_soon))?;
     assert!(!refused.valid);
     let reason = refused.reasons.first().ok_or("the slot fails for a reason")?;
     assert_eq!(reason.code, ReasonCode::Blocked);
@@ -1095,8 +1095,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `Offer::to_proposal` is the bridge between the two calls: the click that books a
 slot hands the offer straight back, and `check_slot` answers every failing reason
-with `valid: false` rather than one error. A malformed proposal — an unknown
-part, the wrong number of terms or hosts — is a typed error instead; see
+with `valid: false` rather than one error. Each call takes one `SlotCheckRequest`.
+The examples project the search with `Request::to_slot_check`,
+`to_slot_check_request`, and `toSlotCheckRequest`; a confirmation built without a
+search uses `SlotCheckGoal::single`, `single_slot_goal`, or `singleSlotGoal` for
+its one-part goal. A malformed proposal — an unknown part, the wrong number of
+terms or hosts — is a typed error instead; see
 [`check_slot` and proposals](api.md#check_slot-and-proposals).
 
 ### Python
@@ -1151,7 +1155,9 @@ assert [(hold.participant, hold.span) for hold in opportune.offer_reserve(offer)
     ("bob", ("2027-03-08T21:55Z", "2027-03-08T22:20Z")),
 ]
 
-confirmed = opportune.check_slot(request, opportune.offer_to_proposal(offer))
+confirmed = opportune.check_slot(
+    opportune.to_slot_check_request(request, opportune.offer_to_proposal(offer))
+)
 assert confirmed.valid
 
 too_soon = opportune.Proposal(
@@ -1161,7 +1167,7 @@ too_soon = opportune.Proposal(
         )
     ]
 )
-refused = opportune.check_slot(request, too_soon)
+refused = opportune.check_slot(opportune.to_slot_check_request(request, too_soon))
 assert not refused.valid
 assert (refused.reasons[0].code, refused.reasons[0].event_key) == ("blocked", "job-101")
 ```
@@ -1172,7 +1178,7 @@ assert (refused.reasons[0].code, refused.reasons[0].event_key) == ("blocked", "j
 ```ts
 import {
   Engine, buffers, businessHours, offerReserve, offerStart, offerToProposal,
-  person, singleGoal,
+  person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Request } from "opportune";
 
@@ -1212,7 +1218,7 @@ if (start !== "2027-03-08T20:55Z" || holds.length !== 2) {
 }
 console.log(start, holds);
 
-const confirmed = engine.checkSlot(request, offerToProposal(offer));
+const confirmed = engine.checkSlot(toSlotCheckRequest(request, offerToProposal(offer)));
 if (!confirmed.valid) throw new Error("the offered visit no longer confirms");
 console.log(confirmed.valid);
 ```
@@ -2422,7 +2428,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ],
         }],
     };
-    let refused = engine.check_slot(&at_capacity, &keep_cy)?;
+    let refused = engine.check_slot(&at_capacity.to_slot_check(keep_cy))?;
     assert!(!refused.valid);
     let capped = refused
         .reasons
@@ -2440,7 +2446,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(starts(&after.offers), [utc((2027, 6, 15), (11, 0))]);
     assert_eq!(after.offers[0].events[0].eligible[1], ["ana", "bo", "cy"]);
     assert_eq!(after.offers[0].assigned_hosts(), ["dana", "ana", "cy"]);
-    let confirmed = engine.check_slot(&moving, &after.offers[0].to_proposal())?;
+    let confirmed = engine
+        .check_slot(&moving.to_slot_check(after.offers[0].to_proposal()))?;
     assert!(confirmed.valid);
     assert!(confirmed.reasons.is_empty());
     Ok(())
@@ -2533,7 +2540,7 @@ keep_cy = opportune.Proposal(
         )
     ]
 )
-refused = opportune.check_slot(request([]), keep_cy)
+refused = opportune.check_slot(opportune.to_slot_check_request(request([]), keep_cy))
 assert not refused.valid
 capped = next(reason for reason in refused.reasons or [] if reason.code == "cap_reached")
 assert (capped.participant, capped.rule) == ("cy", "daily_limit")
@@ -2544,7 +2551,9 @@ after = opportune.find_availability(request(["evt_move"]))
 assert starts(after) == ["2027-06-15T11:00Z"]
 assert after.offers[0].events[0].eligible[1] == ["ana", "bo", "cy"]
 assert opportune.offer_assigned_hosts(after.offers[0]) == ["dana", "ana", "cy"]
-confirmed = opportune.check_slot(request(["evt_move"]), opportune.offer_to_proposal(after.offers[0]))
+confirmed = opportune.check_slot(
+    opportune.to_slot_check_request(request(["evt_move"]), opportune.offer_to_proposal(after.offers[0]))
+)
 assert confirmed.valid
 ```
 
@@ -2554,7 +2563,7 @@ assert confirmed.valid
 ```ts
 import {
   Engine, atLeast, availableOnly, businessHours, capPerDay, offerAssignedHosts, offerStart,
-  offerToProposal, person, singleGoal,
+  offerToProposal, person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Block, Offer, Participant, Request } from "opportune";
 
@@ -2627,7 +2636,7 @@ const keepCy = {
     assignment: [["dana"], ["ana", "cy"]],
   }],
 };
-const refused = engine.checkSlot(request([]), keepCy);
+const refused = engine.checkSlot(toSlotCheckRequest(request([]), keepCy));
 const capped = refused.reasons.find((reason) => reason.code === "cap_reached");
 if (refused.valid || capped?.participant !== "cy" || capped.rule !== "daily_limit") {
   throw new Error("the cap was expected to refuse the proposal that keeps cy");
@@ -2644,7 +2653,7 @@ if (moved.events[0]?.eligible[1]?.join() !== "ana,bo,cy") {
 if (offerAssignedHosts(moved).join() !== "dana,ana,cy") {
   throw new Error("the weights did not choose ana and cy");
 }
-const confirmed = engine.checkSlot(request(["evt_move"]), offerToProposal(moved));
+const confirmed = engine.checkSlot(toSlotCheckRequest(request(["evt_move"]), offerToProposal(moved)));
 if (!confirmed.valid) throw new Error("the moved slot no longer confirms");
 console.log(starts(after.offers), confirmed.valid);
 ```
@@ -2984,7 +2993,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["alice".to_owned()], vec!["bob".to_owned()]],
         }],
     };
-    let check = engine.check_slot(&request, &proposal)?;
+    let check = engine.check_slot(&request.to_slot_check(proposal))?;
     assert!(!check.valid);
     assert!(check.reasons.iter().any(|reason| {
         reason.participant.as_deref() == Some("bob")
@@ -3061,7 +3070,7 @@ proposal = opportune.Proposal(
         )
     ]
 )
-refused = engine.check_slot(request, proposal)
+refused = engine.check_slot(opportune.to_slot_check_request(request, proposal))
 assert not refused.valid
 assert any(
     (reason.participant, reason.code, reason.rule) == ("bob", "outside_window", "hours")
@@ -3084,7 +3093,7 @@ assert duplicate.path == "/rules/2/id"
 <!-- snippet: scoped-rule-ids-ts -->
 ```ts
 import {
-  Engine, andWho, businessHours, offerStart, person, singleGoal,
+  Engine, andWho, businessHours, offerStart, person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Request, Rule } from "opportune";
 
@@ -3123,13 +3132,13 @@ if (bob?.code !== "outside_window" || bob.rule !== "hours") {
   throw new Error("Bob's own hours did not close 09:00 under the shared ID");
 }
 
-const refused = engine.checkSlot(request, {
+const refused = engine.checkSlot(toSlotCheckRequest(request, {
   events: [{
     part: "main",
     start: "2027-06-14T09:00Z",
     assignment: [["alice"], ["bob"]],
   }],
-});
+}));
 if (
   refused.valid ||
   !refused.reasons.some(

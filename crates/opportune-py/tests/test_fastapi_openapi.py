@@ -175,3 +175,31 @@ def test_the_served_openapi_states_the_weight_bound_the_models_enforce() -> None
     assert values["type"] == "integer", values
     assert values["minimum"] == -(2**31), values
     assert values["maximum"] == 2**31 - 1, values
+
+
+def test_the_confirmation_route_serves_the_single_body_it_reads() -> None:
+    """A client generated from the served document sends one confirmation object.
+
+    The route declares one body model, so the document has one body schema: what a
+    caller confirming a booking holds, with no search window, grid, candidate list or
+    display zone for the schema to advertise. Both input models are closed, so a
+    generated client also knows the engine refuses a field it does not describe.
+    """
+    openapi = create_app().openapi()
+    body = openapi["paths"]["/check-slot"]["post"]["requestBody"]["content"]["application/json"]
+    assert body["schema"] == {"$ref": "#/components/schemas/SlotCheckRequest"}, body
+
+    schemas = openapi["components"]["schemas"]
+    assert set(schemas["SlotCheckGoal"]["properties"]) == {"parts", "zone"}
+    assert set(schemas["SlotCheckRequest"]["properties"]) == {
+        "calendars",
+        "exclude_event_keys",
+        "goal",
+        "now",
+        "occurrences",
+        "participants",
+        "proposal",
+        "rules",
+    }
+    for model in ("SlotCheckGoal", "SlotCheckRequest"):
+        assert schemas[model]["additionalProperties"] is False, model

@@ -153,10 +153,10 @@ fn a_directory_loaded_engine_answers_the_suite_like_the_bundled_one() {
         assert_same_answer(&from_dir, &from_bundled, &context);
         for (offer, expected) in from_dir.offers.iter().zip(&from_bundled.offers) {
             let check = directory
-                .check_slot(&request, &offer.to_proposal())
+                .check_slot(&request.to_slot_check(offer.to_proposal()))
                 .unwrap();
             let expected = bundled()
-                .check_slot(&request, &expected.to_proposal())
+                .check_slot(&request.to_slot_check(expected.to_proposal()))
                 .unwrap();
             assert_same_confirmation(&check, &expected, &context);
         }
@@ -290,7 +290,7 @@ fn a_directory_loaded_engine_answers_from_the_database_it_was_given() {
 
     // The confirmation agrees with the offer it was handed back.
     let check = directory
-        .check_slot(&request, &answer.offers[0].to_proposal())
+        .check_slot(&request.to_slot_check(answer.offers[0].to_proposal()))
         .expect("the offer is a well-formed proposal");
     assert!(
         check.valid,
@@ -333,9 +333,9 @@ fn the_free_functions_answer_like_the_bundled_engine() {
         );
         for offer in &response.offers {
             assert_eq!(
-                opportune::check_slot(&request, &offer.to_proposal()).unwrap(),
+                opportune::check_slot(&request.to_slot_check(offer.to_proposal())).unwrap(),
                 bundled()
-                    .check_slot(&request, &offer.to_proposal())
+                    .check_slot(&request.to_slot_check(offer.to_proposal()))
                     .unwrap(),
                 "{context}: check_slot"
             );

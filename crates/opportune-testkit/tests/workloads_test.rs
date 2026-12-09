@@ -270,8 +270,8 @@ fn the_confirm_workload_proposes_the_first_slot_the_search_offers() {
         .into_iter()
         .next()
         .expect("the single-term workload offers starts");
-    assert_eq!(confirm.proposal.events.len(), 1);
-    let proposed = &confirm.proposal.events[0];
+    assert_eq!(confirm.request.proposal.events.len(), 1);
+    let proposed = &confirm.request.proposal.events[0];
     assert_eq!(proposed.part, "main");
     assert_eq!(
         proposed.start,
@@ -280,7 +280,7 @@ fn the_confirm_workload_proposes_the_first_slot_the_search_offers() {
     assert_eq!(proposed.assignment, offered.events[0].assignment);
 
     let check = engine
-        .check_slot(&confirm.request, &confirm.proposal)
+        .check_slot(&confirm.request)
         .expect("an offered slot is a well-formed proposal");
     assert!(check.valid, "an offered slot confirms: {:?}", check.reasons);
     assert_eq!(check.flags, offered.flags);

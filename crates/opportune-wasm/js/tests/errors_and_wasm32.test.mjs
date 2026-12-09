@@ -34,6 +34,7 @@ import {
   requiredRanges,
   requiredRangesJson,
   rest,
+  toSlotCheckRequest,
   upgradeRule,
 } from "../dist/index.js";
 import { calendarViewToBlocks, getScheduleToBlocks, workingHoursToRule } from "../dist/adapters/graph.js";
@@ -534,7 +535,7 @@ test("a participant past the zone-period cap fails closed on every entry point",
 
   for (const call of [
     () => engine.findAvailability(crowded),
-    () => engine.checkSlot(crowded, { events: [] }),
+    () => engine.checkSlot(toSlotCheckRequest(crowded, { events: [] })),
     () => engine.requiredRanges(crowded),
   ]) {
     const error = thrown(call);

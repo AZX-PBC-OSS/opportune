@@ -240,7 +240,9 @@ fn recorded_mailboxes_become_the_offers_the_rules_describe() {
         .iter()
         .find(|offer| offer.start() == Some(utc_at(2027, 3, 9, 14)))
         .expect("the ninth is offered");
-    let check = engine.check_slot(&request, &booked.to_proposal()).unwrap();
+    let check = engine
+        .check_slot(&request.to_slot_check(booked.to_proposal()))
+        .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
 }
 

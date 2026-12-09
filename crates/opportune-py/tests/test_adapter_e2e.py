@@ -35,6 +35,7 @@ from opportune import (
     offer_to_proposal,
     person,
     presets,
+    to_slot_check_request,
     with_updates,
 )
 from opportune.adapters import google, graph
@@ -197,7 +198,7 @@ def _confirmed(engine: Engine, request: Request, start: str) -> bool:
     booked = next(
         offer for offer in engine.find_availability(request).offers if offer_start(offer) == start
     )
-    return engine.check_slot(request, offer_to_proposal(booked)).valid
+    return engine.check_slot(to_slot_check_request(request, offer_to_proposal(booked))).valid
 
 
 def test_the_two_recorded_mailboxes_share_one_event_key_per_shared_event(

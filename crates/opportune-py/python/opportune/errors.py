@@ -20,7 +20,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Protocol, TypeAliasType, TypeGuard, cast, runtime_checkable
 
-from pydantic import ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import opportune._opportune as _native
 from opportune import _models
@@ -200,6 +200,50 @@ def rejected_argument(cause: ValidationError) -> str:
     location = finding["loc"]
     where = str(location[0]) if location else "the value"
     return f"`{where}` is not a value the rule accepts: {finding['msg']}"
+
+
+def as_model[Model: BaseModel](value: object, model: type[Model], what: str, code: str) -> Model:
+    """`value` as `model`: the model itself, or the mapping a caller holds it as.
+
+    A document that arrived as a queue message, a fixture file or a database
+    column is a mapping a caller should not have to rebuild by hand, and a value
+    that is neither the model nor a mapping is answered with the package's
+    rejection rather than with the serialiser's ``AttributeError`` on the next line.
+
+    ``code`` is what the rejection is classified as, because the documents this
+    package reads for a caller have opposite owners: a request, proposal or query a
+    route forwards is the caller's document (``invalid_request``, which an
+    application answers ``422`` with the findings naming each field to change),
+    while the limits an engine is built from are the deployment's own configuration.
+
+    :raises OpportuneError: with code ``code`` when the mapping is not a `model` and
+        when the value is neither. A refused document carries the findings
+        :func:`~opportune.error_envelope_from_validation_error` makes from a
+        validation failure, each with the pointer of the field it is about.
+    """
+    if isinstance(value, model):
+        return value
+    if not isinstance(value, Mapping):
+        raise rejection(
+            code,
+            f"{what} is neither a {model.__name__} nor a mapping: {type(value).__name__}",
+        )
+    document = cast("Mapping[str, object]", value)
+    try:
+        return model.model_validate(document)
+    except ValidationError as cause:
+        findings = error_envelope_from_validation_error(cause, document=document).errors
+        first = findings[0]
+        # The sentence names the pointer the findings carry, not Pydantic's own
+        # location: that one still holds the tag a union added to say which arm it
+        # picked, so it names a key the caller never wrote.
+        where = first.path or "the document"
+        raise OpportuneError(
+            code,
+            f"{what} is not a {model.__name__} (`{where}`: {first.message})",
+            path=None,
+            errors=findings,
+        ) from cause
 
 
 _SERVER_ERROR_CODES = frozenset(

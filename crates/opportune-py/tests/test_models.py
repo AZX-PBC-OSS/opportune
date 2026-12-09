@@ -30,6 +30,7 @@ from opportune import (
     _opportune,
     http_status_for_error,
     presets,
+    to_slot_check_request,
     with_updates,
 )
 from opportune._base import KeyedUnion, OpportuneModel
@@ -374,9 +375,18 @@ def test_every_generated_model_states_the_extra_policy_its_definition_states() -
 
     assert closed_models, "no model refuses a stray key, so a request could carry one"
     assert open_models, "no model tolerates an additive field, so a newer engine breaks this one"
-    assert {"Request", "Goal", "WindowRule", "Rule"} & set(closed_models) == {
+    assert {
         "Request",
         "Goal",
+        "SlotCheckRequest",
+        "SlotCheckGoal",
+        "WindowRule",
+        "Rule",
+    } & set(closed_models) == {
+        "Request",
+        "Goal",
+        "SlotCheckRequest",
+        "SlotCheckGoal",
         "WindowRule",
     }, "every request and input object is closed"
     assert {"Response", "Offer", "SlotCheck", "Meta", "RequiredRanges"} <= set(open_models), (
@@ -428,7 +438,7 @@ def test_a_response_tolerates_an_additive_field_where_a_request_refuses_one() ->
     assert engine.find_availability(request) == parsed
 
     proposal = opportune.offer_to_proposal(parsed.offers[0])
-    check = json.loads(engine.check_slot_json(request, proposal))
+    check = json.loads(engine.check_slot_json(to_slot_check_request(request, proposal)))
     check["future_field"] = "v0.2"
     check["meta"]["future_field"] = "v0.2"
     assert _models.SlotCheck.model_validate_json(json.dumps(check)).valid is True

@@ -4,17 +4,18 @@
 use std::collections::BTreeSet;
 
 use crate::error::Error;
-use crate::model::{Part, Proposal, ProposalEvent, Request, Term};
+use crate::model::{EvalInput, Part, Proposal, ProposalEvent, Term};
 use crate::occupancy;
 use crate::tags::Role;
 use crate::time::{Duration, Instant};
 
-/// Checks a proposal's shape against the request it is checked with, and answers
-/// with the event for the goal's part.
+/// Checks a proposal's shape against the confirmation input it is checked with,
+/// and answers with the event for the goal's part.
 ///
 /// A proposal that does not fit the request is an error rather than an invalid
 /// slot: the caller asked about a booking the request does not describe, which is
-/// a mistake to report rather than an answer to give.
+/// a mistake to report rather than an answer to give. Every finding points into
+/// the `SlotCheckRequest`'s `proposal`, rooted at `/proposal`.
 ///
 /// # Errors
 /// Returns [`Error::MalformedProposal`] naming the shape failure: a part the goal
@@ -24,31 +25,31 @@ use crate::time::{Duration, Instant};
 /// the term it is listed under, or an occupied range — the booking plus the travel
 /// of every participant it needs — the model cannot represent as a span.
 pub(crate) fn check_proposal<'a>(
-    request: &Request,
+    input: EvalInput<'_>,
     proposal: &'a Proposal,
 ) -> Result<&'a ProposalEvent, Error> {
     // A set rather than a list: a proposal may name many events, and a duplicate
     // is found in `log(events)` instead of by scanning every event already seen.
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for (index, event) in proposal.events.iter().enumerate() {
-        if !request.goal.parts.iter().any(|part| part.id == event.part) {
+        if !input.parts.iter().any(|part| part.id == event.part) {
             return Err(Error::malformed_proposal(
                 "proposal_part_unknown",
                 format!("the goal has no part `{}`", event.part),
-                format!("/events/{index}/part"),
+                format!("/proposal/events/{index}/part"),
             ));
         }
         if !seen.insert(event.part.as_str()) {
             return Err(Error::malformed_proposal(
                 "proposal_part_duplicated",
                 format!("part `{}` is proposed more than once", event.part),
-                format!("/events/{index}/part"),
+                format!("/proposal/events/{index}/part"),
             ));
         }
     }
 
     let mut only: Option<&'a ProposalEvent> = None;
-    for part in &request.goal.parts {
+    for part in input.parts {
         let Some((index, event)) = proposal
             .events
             .iter()
@@ -58,31 +59,31 @@ pub(crate) fn check_proposal<'a>(
             return Err(Error::malformed_proposal(
                 "proposal_part_missing",
                 format!("the proposal has no event for part `{}`", part.id),
-                "/events".to_owned(),
+                "/proposal/events".to_owned(),
             ));
         };
-        check_assignment(request, part, index, event)?;
-        check_occupied_range(request, part, index, event)?;
+        check_assignment(input, part, index, event)?;
+        check_occupied_range(input, part, index, event)?;
         only = Some(event);
     }
     only.ok_or_else(|| {
         Error::malformed_proposal(
             "proposal_part_missing",
             "the request has no part to propose".to_owned(),
-            "/events".to_owned(),
+            "/proposal/events".to_owned(),
         )
     })
 }
 
 /// Checks one proposed event's terms against the part's requirement.
 fn check_assignment(
-    request: &Request,
+    input: EvalInput<'_>,
     part: &Part,
     event_index: usize,
     event: &ProposalEvent,
 ) -> Result<(), Error> {
     let terms = &part.requirement.terms;
-    let assignment_path = format!("/events/{event_index}/assignment");
+    let assignment_path = format!("/proposal/events/{event_index}/assignment");
     if event.assignment.len() != terms.len() {
         return Err(Error::malformed_proposal(
             "proposal_term_count",
@@ -120,7 +121,7 @@ fn check_assignment(
             let host_path = format!("{term_path}/{slot}");
             let malformed =
                 |code, message| Error::malformed_proposal(code, message, host_path.clone());
-            let Some(participant) = request.participants.iter().find(|item| item.id == *id) else {
+            let Some(participant) = input.participants.iter().find(|item| item.id == *id) else {
                 return Err(malformed(
                     "proposal_host_unknown",
                     format!("the request carries no participant `{id}`"),
@@ -163,15 +164,15 @@ fn check_assignment(
 ///
 /// # Errors
 /// Returns [`Error::MalformedProposal`] with code `proposal_out_of_range` at
-/// `/events/{index}/start` when the booking or a participant's required travel
+/// `/proposal/events/{index}/start` when the booking or a participant's required travel
 /// reaches past either edge of the supported range.
 fn check_occupied_range(
-    request: &Request,
+    input: EvalInput<'_>,
     part: &Part,
     event_index: usize,
     event: &ProposalEvent,
 ) -> Result<(), Error> {
-    let path = format!("/events/{event_index}/start");
+    let path = format!("/proposal/events/{event_index}/start");
     let out_of_range =
         |message: String| Error::malformed_proposal("proposal_out_of_range", message, path.clone());
 
@@ -193,7 +194,7 @@ fn check_occupied_range(
         .map(String::as_str)
         .collect();
     needed.extend(
-        request
+        input
             .participants
             .iter()
             .filter(|participant| participant.role == Role::Attendee)

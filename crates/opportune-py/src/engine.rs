@@ -112,21 +112,24 @@ impl Engine {
     /// Judges one proposed booking against the same rules and calendars, as a
     /// JSON `SlotCheck`.
     ///
-    /// `request_json` is the request the proposal was made against and
-    /// `proposal_json` the proposed booking. Raises `OpportuneError` when either
-    /// document is rejected. A proposal that does not fit the request — an unknown
-    /// part, the wrong number of terms or hosts, a duplicate host — names the
-    /// proposal field at fault in `path`, such as `/events/0/assignment`.
+    /// `request_json` is one confirmation document: the goal, the proposal and the
+    /// participants, rules, occurrences, excluded event keys and calendars the check
+    /// reads. A search request is not one, because it also carries the search
+    /// window, grid, candidate starts and display zone that confirmation never
+    /// reads.
+    ///
+    /// Raises `OpportuneError` when the document is rejected. A proposal that does
+    /// not fit the request (an unknown part, the wrong number of terms or hosts, a
+    /// duplicate host) names the proposal field at fault in `path`, such as
+    /// `/proposal/events/0/assignment`.
     fn check_slot_json(
         &self,
         py: Python<'_>,
         request_json: &Bound<'_, PyString>,
-        proposal_json: &Bound<'_, PyString>,
     ) -> PyResult<String> {
         let request_json = error::document(request_json)?;
-        let proposal_json = error::document(proposal_json)?;
         error::detach(py, || {
-            opportune_json::check_slot(&self.engine, request_json, proposal_json)
+            opportune_json::check_slot(&self.engine, request_json)
         })
     }
 

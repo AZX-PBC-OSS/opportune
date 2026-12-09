@@ -49,16 +49,13 @@ fn every_start_the_benchmark_workloads_report_is_one_the_engine_confirms() {
         for offer in response.offers.iter().step_by(13) {
             let event = &offer.events[0];
             let check = engine
-                .check_slot(
-                    request,
-                    &Proposal {
-                        events: vec![ProposalEvent {
-                            part: event.part.clone(),
-                            start: event.start,
-                            assignment: event.assignment.clone(),
-                        }],
-                    },
-                )
+                .check_slot(&request.to_slot_check(Proposal {
+                    events: vec![ProposalEvent {
+                        part: event.part.clone(),
+                        start: event.start,
+                        assignment: event.assignment.clone(),
+                    }],
+                }))
                 .expect("an offer's assignment is a shape the request accepts");
             assert!(
                 check.valid,
@@ -86,7 +83,7 @@ fn every_start_the_benchmark_workloads_report_is_one_the_engine_confirms() {
         for excluded in response.excluded.iter().step_by(3) {
             checked += 1;
             let check = engine
-                .check_slot(request, &proposal(excluded.start, &[&["host-00"]]))
+                .check_slot(&request.to_slot_check(proposal(excluded.start, &[&["host-00"]])))
                 .expect("a one-host proposal fits the single term");
             assert!(
                 !check.valid,

@@ -5,7 +5,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::model::{CapPer, LeadTimeMax, Request, Rule, RuleKind};
+use crate::model::{CapPer, EvalInput, LeadTimeMax, Rule, RuleKind};
 use crate::rules::{explicit_participant_ids, named_ids, names_participants};
 use crate::time::{RuleZone, TimeZoneDatabase};
 
@@ -28,12 +28,12 @@ enum RuleIdScope<'a> {
 /// `who` bounds no participant IDs keeps the ID to itself.
 pub(super) fn check_rules(
     db: &TimeZoneDatabase,
-    request: &Request,
+    input: EvalInput<'_>,
     participant_ids: &BTreeSet<&str>,
     diagnostics: &mut Diagnostics,
 ) {
     let mut rule_scopes: BTreeMap<&str, RuleIdScope<'_>> = BTreeMap::new();
-    for (position, rule) in request.rules.iter().enumerate() {
+    for (position, rule) in input.rules.iter().enumerate() {
         let id_empty = rule.id.trim().is_empty();
         if id_empty {
             diagnostics.errors.push(
@@ -55,7 +55,7 @@ pub(super) fn check_rules(
             explicit_participant_ids(&rule.who)
         };
         claim_rule_id(&mut rule_scopes, position, rule, scope, diagnostics);
-        check_rule_zones(db, request, position, rule, diagnostics);
+        check_rule_zones(db, input, position, rule, diagnostics);
         // `late_after` is the evening threshold and `not_before` the next
         // morning's, so a rule whose late threshold is not after its early one has
         // its two arguments the wrong way round far more often than it means the
@@ -179,7 +179,7 @@ fn push_rule_id_duplicate(
 /// match.
 fn check_rule_zones(
     db: &TimeZoneDatabase,
-    request: &Request,
+    input: EvalInput<'_>,
     position: usize,
     rule: &Rule,
     diagnostics: &mut Diagnostics,
@@ -205,7 +205,7 @@ fn check_rule_zones(
         }
         RuleKind::LeadTime(lead_time) => {
             if let Some(LeadTimeMax::WorkingDays { calendar, .. }) = &lead_time.max
-                && !request.calendars.contains_key(calendar)
+                && !input.calendars.contains_key(calendar)
             {
                 diagnostics.errors.push(
                     Diagnostic::new(

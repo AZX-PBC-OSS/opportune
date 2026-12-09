@@ -13,7 +13,7 @@ pub struct Engine { /* holds the time zone database and the limits */ }
 impl Engine {
     pub fn builder() -> EngineBuilder;
     pub fn find_availability(&self, request: &Request) -> Result<Response, Error>;
-    pub fn check_slot(&self, request: &Request, proposal: &Proposal) -> Result<SlotCheck, Error>;
+    pub fn check_slot(&self, request: &SlotCheckRequest) -> Result<SlotCheck, Error>;
     pub fn validate(&self, request: &Request) -> Diagnostics;
     pub fn required_ranges(&self, query: &RangesQuery) -> Result<RequiredRanges, Error>;
     pub fn time_zone_database(&self) -> &TimeZoneDatabase;
@@ -58,8 +58,10 @@ fallback: `build()` fails with `tzdb_not_configured` until a directory is given.
 calendars, rules, caps and rest allow, in start order, each with the hosts who
 could take it, the travel to reserve, and the civil dates the search window
 touches. `check_slot` judges one proposed booking against the same rules and
-calendars at confirmation time, ignoring the grid and the search window, and
-always reports every failing reason. `validate` reports the errors and warnings
+calendars at confirmation time: it takes a `SlotCheckRequest`, which carries the
+goal, the proposal and the shared request data and none of a search's window,
+grid, candidates or display zone, and it always reports every failing reason.
+`validate` reports the errors and warnings
 a request has before any availability is computed. `required_ranges` answers the
 caller's fetch responsibility, below.
 
@@ -68,7 +70,7 @@ default engine with the bundled database and the default limits:
 
 ```rust
 pub fn find_availability(request: &Request) -> Result<Response, Error>;
-pub fn check_slot(request: &Request, proposal: &Proposal) -> Result<SlotCheck, Error>;
+pub fn check_slot(request: &SlotCheckRequest) -> Result<SlotCheck, Error>;
 pub fn validate(request: &Request) -> Diagnostics;
 pub fn required_ranges(query: &RangesQuery) -> Result<RequiredRanges, Error>;
 ```
@@ -165,8 +167,8 @@ Treat the token as opaque. It is unladen — no participant, rule, event or
 operator data — so it is safe to serve on a public page, and it is bounded and
 decoded fail-closed. A cursor that is not a canonical token is rejected by both
 `find_availability` and `validate` with `invalid_cursor` at `/cursor`, whatever
-its spelling; `check_slot` ignores `cursor`, because a confirmation names the
-start it proposes.
+its spelling; a cursor is search-only, and the confirmation's `SlotCheckRequest`
+carries none, because the booking names the start it proposes.
 
 ### Product-model constraints in v1
 
@@ -251,12 +253,13 @@ nonmatching block on another participant can supply the tag that brings an event
 into the cap's `count`.
 
 **Edge case: a confirmation outside the search window.** Both hulls are planned
-from `goal.search_window` and cover only instants inside it. `check_slot`
-deliberately ignores that window, so confirming a rescheduled or dragged start
-outside it needs a new `RangesQuery` whose `goal.search_window` contains that
-instant, followed by the same initial fetch and event-key closure. Reusing the
-search's hulls strips every record the window did not touch, which can confirm a
-spent cap or a blocked minute as free.
+from `goal.search_window` and cover only instants inside it, and a confirmation
+carries no window of its own: a `SlotCheckRequest` has no search fields.
+Confirming a rescheduled or dragged start outside the window therefore needs a
+new `RangesQuery` whose `goal.search_window` contains that instant, followed by
+the same initial fetch and event-key closure. Reusing the search's hulls strips
+every record the window did not touch, which can confirm a spent cap or a
+blocked minute as free.
 
 **Edge case: exact closure is unavailable.** A single-pass fetch is key-complete
 only under a caller-enforced invariant: **every occurrence and block sharing an
@@ -527,6 +530,14 @@ Presets construct the standard `Rule` types directly, with no parallel semantics
 impl Goal  {
     pub fn single(zone, search_window, duration, requirement) -> Goal;
     pub fn single_part(zone, search_window, part: Part) -> Goal;
+    pub fn to_slot_check(&self) -> SlotCheckGoal;
+}
+impl SlotCheckGoal {
+    pub fn single(zone, duration, requirement) -> SlotCheckGoal;
+    pub fn single_part(zone, part: Part) -> SlotCheckGoal;
+}
+impl Request {
+    pub fn to_slot_check(&self, proposal: Proposal) -> SlotCheckRequest;
 }
 impl Offer {
     pub fn start(&self) -> Option<Instant>;
@@ -543,7 +554,13 @@ impl ZoneName { pub fn utc() -> ZoneName; }
 ```
 
 `Goal::single` is `Goal::new` with one `Part::new`; `Goal::single_part` is the
-same shortcut when the caller already holds a `Part`. `Span::EVERYTHING` is the
+same shortcut when the caller already holds a `Part`. `Goal::to_slot_check`
+projects just that goal, dropping its search-only fields. `SlotCheckGoal::single`
+and `SlotCheckGoal::single_part` are the confirmation twins, building the
+one-part goal [`check_slot`](#check_slot-and-proposals) takes with no search
+field. `Request::to_slot_check` projects a search request and its proposal into
+the `SlotCheckRequest` `check_slot` takes, copying only the fields a
+confirmation reads. `Span::EVERYTHING` is the
 widest legal search window, and `ZoneName::utc()` is the infallible `"UTC"`
 spelling.
 
@@ -624,6 +641,13 @@ in front of a person without re-deriving it from the code.
 
 ### `check_slot` and proposals
 
+`check_slot` answers `SlotCheck` for one `SlotCheckRequest`: the current instant,
+a `SlotCheckGoal` (parts and event zone), the proposal, and the participants,
+rules, occurrences, excluded event keys and calendars the check reads. It carries
+no search-only field (no window, grid, candidates, display zone, weights, limit,
+explanation or cursor), and `Request::to_slot_check` projects a search request and
+its proposal down to one.
+
 ```rust
 pub struct Proposal { pub events: Vec<ProposalEvent> }
 pub struct ProposalEvent {
@@ -646,7 +670,7 @@ than an invalid slot; its stable `code()` is one of `proposal_part_unknown`,
 `proposal_part_duplicated`, `proposal_part_missing`, `proposal_term_count`,
 `proposal_host_count`, `proposal_host_unknown`, `proposal_host_attendee`,
 `proposal_host_mismatch`, `proposal_host_duplicated` or `proposal_out_of_range`.
-`proposal_out_of_range` names `/events/{index}/start`: the booking, or the travel
+`proposal_out_of_range` names `/proposal/events/{index}/start`: the booking, or the travel
 an assigned host or an attendee needs, reaches past `Instant::MIN` or
 `Instant::MAX`, where the model has no `Span` to report. `find_availability`
 withholds such a start from its offers and its exclusions instead, using the
@@ -657,9 +681,11 @@ calendar and occurrence data in the request it is given. The caller owns
 persistence, concurrency and write-back. Because the engine cannot see records it
 was not given, any already-committed booking or travel hold must be supplied back
 as calendar data — a block over the booked span, and the offer's `reserve` spans
-as the holds — before the next check. A confirmation outside the goal's
-`search_window` needs a new `RangesQuery` whose window contains the proposed
-start, followed by the same initial fetch and event-key closure. [The engine-level
+as the holds — before the next check. A confirmation carries no search window, so
+confirming a rescheduled or dragged start outside the search's window is answered
+from whatever data the caller fetched; a start the search's fetch hulls never
+touched needs a new `RangesQuery` whose window contains it, followed by the same
+initial fetch and event-key closure. [The engine-level
 integration contract](recipes.md#confirming-a-proposal) describes that boundary.
 
 ### Typed errors and diagnostics
@@ -684,7 +710,7 @@ impl Diagnostic {
 
 - **Domain construction errors:** `span_empty`, `span_reversed`, `zone_period_empty`, `occurrence_without_participants`, `event_key_empty`, `status_policy_entry_empty`, `part_count`, plus civil-time, interval, window, blackout, tag, and time-zone error codes (`tzdb_not_configured`, `zone_unknown`, etc.).
 - **Malformed proposal errors (`Error::MalformedProposal`):** `proposal_part_unknown`, `proposal_part_duplicated`, `proposal_part_missing`, `proposal_term_count`, `proposal_host_count`, `proposal_host_unknown`, `proposal_host_attendee`, `proposal_host_mismatch`, `proposal_host_duplicated`, and `proposal_out_of_range`.
-- **Request validation (`invalid_request`):** carries every `Diagnostic` produced by `validate`. Empty IDs appear as findings inside `invalid_request` (`participant_id_empty` at `/participants/{i}/id`, `rule_id_empty` at `/rules/{i}/id`, `part_id_empty` at `/goal/parts/{i}/id`). A `selector_not_for_items` finding at the offending `when`/`count` path rejects an `ids`, `role` or `kind` clause used where only booking tags can match. `rule_id_duplicate` at `/rules/{i}/id` reports an ID claimed twice inside one participant scope (see [rule IDs and participant scope](#rule-ids-and-participant-scope)). `invalid_cursor` at `/cursor` rejects a token that is not canonical; `check_slot` ignores `cursor`, because a confirmation names its own start. Configured size and duration limits are checked first and short-circuit structural and requirement passes when exceeded.
+- **Request validation (`invalid_request`):** carries every `Diagnostic` produced by `validate`. Empty IDs appear as findings inside `invalid_request` (`participant_id_empty` at `/participants/{i}/id`, `rule_id_empty` at `/rules/{i}/id`, `part_id_empty` at `/goal/parts/{i}/id`). A `selector_not_for_items` finding at the offending `when`/`count` path rejects an `ids`, `role` or `kind` clause used where only booking tags can match. `rule_id_duplicate` at `/rules/{i}/id` reports an ID claimed twice inside one participant scope (see [rule IDs and participant scope](#rule-ids-and-participant-scope)). `invalid_cursor` at `/cursor` rejects a token that is not canonical; a cursor is search-only, and a `SlotCheckRequest` carries none. Configured size and duration limits are checked first and short-circuit structural and requirement passes when exceeded.
 
 A request that exceeds a configured cap reports the cap it exceeded: `participants_limit`,
 `blocks_limit`, `zone_periods_limit`, `rules_limit`, `occurrences_limit`,
@@ -761,8 +787,9 @@ let answer = to_json(&WireResponse::from(&response))?;      // -> JSON text
 ```
 
 `parse_request`, `parse_rule`, `parse_calendar`, `parse_goal`, `parse_proposal`,
-`parse_ranges_query` and `parse_limits` read the documents a caller sends or
-stores on its own; `to_json` writes any wire value back out deterministically,
+`parse_slot_check_request`, `parse_ranges_query` and `parse_limits` read the
+documents a caller sends or stores on its own; `to_json` writes any wire value
+back out deterministically,
 with object maps ordered, so identical input gives identical bytes on every
 platform. A service that already holds a wire value — a `WireRequest`
 deserialized as a field of its own request body, say — converts it directly with
@@ -1030,38 +1057,38 @@ means "unknown", and every offer resting on that host carries the
 ```text
 engine = opportune.Engine(tzdb_dir=None, tzdb_version=None, limits=None)
 engine.find_availability(request) -> opportune.Response
-engine.check_slot(request, proposal) -> opportune.SlotCheck
+engine.check_slot(request: SlotCheckRequest) -> opportune.SlotCheck
 engine.validate(request) -> opportune.Diagnostics
 engine.required_ranges(query: RangesQuery | Request) -> opportune.RequiredRanges
 engine.find_availability_json(request) -> str
-engine.check_slot_json(request, proposal) -> str
+engine.check_slot_json(request: SlotCheckRequest) -> str
 engine.validate_json(request) -> str
 engine.required_ranges_json(query: RangesQuery | Request) -> str
 engine.find_availability_async(request) -> opportune.Response
-engine.check_slot_async(request, proposal) -> opportune.SlotCheck
+engine.check_slot_async(request: SlotCheckRequest) -> opportune.SlotCheck
 engine.validate_async(request) -> opportune.Diagnostics
 engine.required_ranges_async(query: RangesQuery | Request) -> opportune.RequiredRanges
 engine.find_availability_json_async(request) -> str
-engine.check_slot_json_async(request, proposal) -> str
+engine.check_slot_json_async(request: SlotCheckRequest) -> str
 engine.validate_json_async(request) -> str
 engine.required_ranges_json_async(query: RangesQuery | Request) -> str
 engine.tzdb_version -> str
 
 # module-level forms, over one lazily built default engine
 opportune.find_availability(request) -> opportune.Response
-opportune.check_slot(request, proposal) -> opportune.SlotCheck
+opportune.check_slot(request: SlotCheckRequest) -> opportune.SlotCheck
 opportune.validate(request) -> opportune.Diagnostics
 opportune.required_ranges(query: RangesQuery | Request) -> opportune.RequiredRanges
 opportune.find_availability_json(request) -> str
-opportune.check_slot_json(request, proposal) -> str
+opportune.check_slot_json(request: SlotCheckRequest) -> str
 opportune.validate_json(request) -> str
 opportune.required_ranges_json(query: RangesQuery | Request) -> str
 opportune.find_availability_async(request) -> opportune.Response
-opportune.check_slot_async(request, proposal) -> opportune.SlotCheck
+opportune.check_slot_async(request: SlotCheckRequest) -> opportune.SlotCheck
 opportune.validate_async(request) -> opportune.Diagnostics
 opportune.required_ranges_async(query: RangesQuery | Request) -> opportune.RequiredRanges
 opportune.find_availability_json_async(request) -> str
-opportune.check_slot_json_async(request, proposal) -> str
+opportune.check_slot_json_async(request: SlotCheckRequest) -> str
 opportune.validate_json_async(request) -> str
 opportune.required_ranges_json_async(query: RangesQuery | Request) -> str
 ```
@@ -1161,7 +1188,7 @@ both helpers raise `pydantic.ValidationError` for a value the model rejects.
 - **Rescheduling:** Pass `Request(exclude_event_keys=[...])` to ignore the event being moved during blocking, rest, and cap evaluation.
 - **Shared events (`Request(occurrences=[...])`):** Build `Occurrence(event_key=..., span=..., participants=[...])` once for a multi-participant event so a pooled cap counts it once. A cap's `count` selector sees the union of `Occurrence.tags` (settable with `with_updates(occurrence, tags=[...])`) and every same-key block's tags.
 - **Public route projections:** `opportune.public_response(response: Response | Mapping[str, object])` and `opportune.public_slot_check(check: SlotCheck | Mapping[str, object])` return `PublicResponse` / `PublicSlotCheck`, dropping operator-only fields (`warnings`, `excluded`, `excluded_truncated`, each offer's `eligible`/`assignment`/`reserve`, and a slot check's `reasons`, `reserve`, and `warnings`) while keeping `next_cursor`, the token a visitor's next page sends back, and each event's `part`, `start`, `end`, `event_date` and `display_date`. Each helper reads the model or the document it was stored or received as, a mapping read back from a cache, queue, or JSON column, and rejects a malformed document with `OpportuneError` code `invalid_argument` naming the field, never a raw `AttributeError` or `pydantic.ValidationError`; a `next_cursor` that is present but not text is rejected the same way rather than served as a cursor. The full `Response` and `SlotCheck` stay unchanged for operator routes; public booking routes must explicitly project through `public_response` / `public_slot_check` to avoid leaking internal host IDs, rules, or calendar details.
-- **Single-part sugar (`opportune.sugar`):** `single_goal` (supports `display_zone`, `grid`, `candidates`, `part_id`, `tags`, and `travel`), `person`, `at_least`, and `offer_start`, `offer_end`, `offer_event_date`, `offer_display_date`, `offer_assigned_hosts`, `offer_calendar_unknown`, `offer_reserve`, and `offer_to_proposal` (accepting either an `Offer` model or a raw dict). Sugar builds the standard models with no parallel semantics.
+- **Single-part sugar (`opportune.sugar`):** `single_goal` (supports `display_zone`, `grid`, `candidates`, `part_id`, `tags`, and `travel`), `single_slot_goal` (the confirmation twin: `zone`, and optional `part_id`, `tags`, and `travel`; a one-part `SlotCheckGoal` with no search field), `to_slot_check_request` (the search-to-confirmation projection `check_slot` takes), `person`, `at_least`, and `offer_start`, `offer_end`, `offer_event_date`, `offer_display_date`, `offer_assigned_hosts`, `offer_calendar_unknown`, `offer_reserve`, and `offer_to_proposal` (accepting either an `Offer` model or a raw dict). Sugar builds the standard models with no parallel semantics.
 
 ### FastAPI: a lifespan engine and the async entry points
 
@@ -1202,7 +1229,20 @@ async def availability_raw(request: opportune.Request, http: Request) -> Respons
         await engine.find_availability_json_async(request),
         media_type="application/json",
     )
+
+
+@app.post("/check-slot", response_model_exclude_none=True)
+async def check_slot(
+    confirmation: opportune.SlotCheckRequest, http: Request
+) -> opportune.SlotCheck:
+    engine: opportune.Engine = http.app.state.engine
+    return await engine.check_slot_async(confirmation)
 ```
+
+The confirmation route takes one closed `SlotCheckRequest` body, not a search
+request and a separate proposal. Build its goal directly with `single_slot_goal`,
+or use `to_slot_check_request(request, proposal)` when the caller already holds
+the search request. Both produce the single document the route declares.
 
 A service that knows its own load passes an executor rather than sharing the
 loop's default pool: build a bounded `ThreadPoolExecutor` once beside the engine

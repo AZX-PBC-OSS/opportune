@@ -569,7 +569,7 @@ fn confirming_a_booking_ignores_the_cursor() {
     unreadable.cursor = Some("not a cursor".to_owned());
     assert!(!engine().validate(&unreadable).is_valid());
     let check = engine()
-        .check_slot(&unreadable, &offer.to_proposal())
+        .check_slot(&unreadable.to_slot_check(offer.to_proposal()))
         .unwrap();
     assert!(check.valid);
     assert!(check.reasons.is_empty());
@@ -578,7 +578,9 @@ fn confirming_a_booking_ignores_the_cursor() {
     // being confirmed either.
     let mut past = request.clone();
     past.cursor = Some(cursor_at(Instant::MAX));
-    let check = engine().check_slot(&past, &offer.to_proposal()).unwrap();
+    let check = engine()
+        .check_slot(&past.to_slot_check(offer.to_proposal()))
+        .unwrap();
     assert!(check.valid);
 }
 

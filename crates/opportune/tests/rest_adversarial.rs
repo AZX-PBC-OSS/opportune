@@ -522,16 +522,13 @@ fn check_slot_rejects_an_attendee_rest_conflict() {
 
     assert!(offered(&engine.find_availability(&request).unwrap()).is_empty());
     let check = engine
-        .check_slot(
-            &request,
-            &Proposal {
-                events: vec![ProposalEvent {
-                    part: "main".to_owned(),
-                    start,
-                    assignment: vec![vec!["rich".to_owned()]],
-                }],
-            },
-        )
+        .check_slot(&request.to_slot_check(Proposal {
+            events: vec![ProposalEvent {
+                part: "main".to_owned(),
+                start,
+                assignment: vec![vec!["rich".to_owned()]],
+            }],
+        }))
         .unwrap();
     assert!(
         !check.valid,
@@ -547,7 +544,7 @@ fn check_slot_rejects_an_attendee_rest_conflict() {
 
 #[test]
 fn check_slot_reads_rest_outside_the_search_window() {
-    // `check_slot` ignores the search window, so a proposed Monday-evening
+    // A confirmation carries no search window, so a proposed Monday-evening
     // booking must be judged against Tuesday's early meeting even though no
     // search over the window would ever consider Monday.
     let evening = utc(MONDAY, 19, 0);
@@ -572,16 +569,13 @@ fn check_slot_reads_rest_outside_the_search_window() {
     );
 
     let check = engine
-        .check_slot(
-            &request,
-            &Proposal {
-                events: vec![ProposalEvent {
-                    part: "main".to_owned(),
-                    start: evening,
-                    assignment: vec![vec!["rich".to_owned()]],
-                }],
-            },
-        )
+        .check_slot(&request.to_slot_check(Proposal {
+            events: vec![ProposalEvent {
+                part: "main".to_owned(),
+                start: evening,
+                assignment: vec![vec!["rich".to_owned()]],
+            }],
+        }))
         .unwrap();
     assert!(
         !check.valid,
@@ -774,7 +768,9 @@ fn a_booking_self_conflicts_through_a_clock_that_crosses_the_date_line() {
             assignment: vec![vec!["rich".to_owned()]],
         }],
     };
-    let check = engine().check_slot(&request, &proposal).unwrap();
+    let check = engine()
+        .check_slot(&request.to_slot_check(proposal))
+        .unwrap();
     assert!(
         !check.valid,
         "the crossing booking is not confirmable: {:?}",

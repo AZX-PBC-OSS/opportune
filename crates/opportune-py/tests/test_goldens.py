@@ -42,6 +42,7 @@ from opportune import (
     Response,
     SlotCheck,
     _opportune,
+    to_slot_check_request,
 )
 from opportune.engine import Engine
 
@@ -109,19 +110,21 @@ def test_a_golden_response_is_answered_byte_for_byte_and_by_the_typed_models(
 def test_a_golden_slot_check_is_answered_byte_for_byte_and_by_the_typed_models(
     path: Path, golden: dict[str, Any]
 ) -> None:
-    request_text = json.dumps(golden["request"])
-    proposal_text = json.dumps(golden["proposal"])
+    request = Request.model_validate(golden["request"])
+    proposal = Proposal.model_validate(golden["proposal"])
+    confirmation = to_slot_check_request(request, proposal)
     expected_json = _for_current_engine(golden["slot_check"])
 
-    native_answer = _native().check_slot_json(request_text, proposal_text)
+    native_answer = _native().check_slot_json(
+        confirmation.model_dump_json(by_alias=True, exclude_none=True)
+    )
     assert json.loads(native_answer)["meta"]["engine"] == opportune.__version__, (
         f"{path.name}: native slot_check meta.engine must match opportune.__version__"
     )
     assert native_answer == expected_json, f"{path.name}: the native check differs"
 
-    request = Request.model_validate_json(request_text)
     expected = SlotCheck.model_validate_json(expected_json)
-    typed_answer = Engine().check_slot(request, Proposal.model_validate(golden["proposal"]))
+    typed_answer = Engine().check_slot(confirmation)
     assert typed_answer == expected, f"{path.name}: the typed check differs"
     assert json.loads(typed_answer.model_dump_json(by_alias=True, exclude_none=True)) == json.loads(
         expected_json
@@ -166,11 +169,11 @@ def test_the_corpus_covers_every_phase_a_use_case_and_rule_kind() -> None:
 def test_each_fast_path_method_answers_what_its_typed_method_answers() -> None:
     """The four `*_json` calls are the typed calls with the answer left as its text.
 
-    Each one hands its own document to the native layer, so a wrapper that paired
-    the wrong argument — a proposal where the request goes, say — would answer a
-    document the engine wrote for other input and nothing else in the suite would
-    see it. One case carrying a proposal pins the first three, and the first case
-    carrying a ranges query pins the fourth.
+    Each hands its own document to the native layer and reads the answer back through
+    a model, so a wrapper that handed over the wrong document (the ranges query where
+    the confirmation goes, say) would answer a document the engine wrote for other
+    input and nothing else in the suite would see it. A case carrying a proposal pins
+    the first three, and the first case carrying a ranges query pins the fourth.
     """
     path, golden = next((path, golden) for path, golden in GOLDEN if "slot_check" in golden)
     range_path, range_golden = next(
@@ -178,14 +181,14 @@ def test_each_fast_path_method_answers_what_its_typed_method_answers() -> None:
     )
     engine = Engine()
     request = Request.model_validate(golden["request"])
-    proposal = Proposal.model_validate(golden["proposal"])
+    confirmation = to_slot_check_request(request, Proposal.model_validate(golden["proposal"]))
     query = RangesQuery.model_validate(range_golden["ranges_query"])
 
     assert Response.model_validate_json(engine.find_availability_json(request)) == (
         engine.find_availability(request)
     ), path.name
-    assert SlotCheck.model_validate_json(engine.check_slot_json(request, proposal)) == (
-        engine.check_slot(request, proposal)
+    assert SlotCheck.model_validate_json(engine.check_slot_json(confirmation)) == (
+        engine.check_slot(confirmation)
     ), path.name
     assert Diagnostics.model_validate_json(engine.validate_json(request)) == engine.validate(
         request

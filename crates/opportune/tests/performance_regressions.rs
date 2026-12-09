@@ -220,10 +220,11 @@ fn rest_self_conflict_precomputation_matches_exact_semantics_including_overlap_d
         (crosses_midnight, false),
     ] {
         let checked = engine
-            .check_slot(
-                &request,
-                &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-            )
+            .check_slot(&request.to_slot_check(Proposal::single(
+                "main",
+                start,
+                vec![vec!["ana".to_owned()]],
+            )))
             .expect("check_slot succeeds");
         assert_eq!(checked.valid, expected_valid, "disagreement at {start}");
     }
@@ -268,10 +269,11 @@ fn rest_self_conflict_precomputation_matches_exact_semantics_including_overlap_d
         (after_jump, true),
     ] {
         let checked = engine
-            .check_slot(
-                &dst_req,
-                &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-            )
+            .check_slot(&dst_req.to_slot_check(Proposal::single(
+                "main",
+                start,
+                vec![vec!["ana".to_owned()]],
+            )))
             .expect("check_slot succeeds");
         assert_eq!(checked.valid, expected_valid, "DST disagreement at {start}");
     }
@@ -547,10 +549,11 @@ fn pooled_caps_filter_distant_buckets_and_agree_with_check_slot() {
     // `proposal.start`, not `goal.search_window`.
     let year_2030_full = utc(2030, 1, 1, 12, 0);
     let checked = engine
-        .check_slot(
-            &request,
-            &Proposal::single("main", year_2030_full, vec![vec!["h1".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            year_2030_full,
+            vec![vec!["h1".to_owned()]],
+        )))
         .expect("check_slot succeeds");
     assert!(!checked.valid);
     assert_eq!(checked.reasons.len(), 1);
@@ -621,10 +624,11 @@ fn rest_self_travel_at_the_last_instant_keeps_both_entry_points_consistent() {
     );
 
     let checked = engine
-        .check_slot(
-            &request,
-            &Proposal::single("main", admissible, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            admissible,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("check_slot succeeds");
     assert!(
         checked.valid,
@@ -633,10 +637,11 @@ fn rest_self_travel_at_the_last_instant_keeps_both_entry_points_consistent() {
     );
 
     let clipped_check = engine
-        .check_slot(
-            &request,
-            &Proposal::single("main", clipped, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            clipped,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect_err("a proposal whose travel leaves the range cannot be judged");
     assert_eq!(
         clipped_check.code(),
@@ -665,10 +670,11 @@ fn rest_self_travel_at_the_first_instant_keeps_both_entry_points_consistent() {
     assert_eq!(response.excluded, Vec::new());
 
     let checked = engine
-        .check_slot(
-            &request,
-            &Proposal::single("main", early, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            early,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("check_slot succeeds");
     assert!(
         checked.valid,
@@ -677,10 +683,11 @@ fn rest_self_travel_at_the_first_instant_keeps_both_entry_points_consistent() {
     );
 
     let floor_check = engine
-        .check_slot(
-            &request,
-            &Proposal::single("main", Instant::MIN, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            Instant::MIN,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect_err("a proposal whose before-travel leaves the range cannot be judged");
     assert_eq!(floor_check.code(), "proposal_out_of_range");
 }

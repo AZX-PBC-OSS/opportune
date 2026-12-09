@@ -321,7 +321,7 @@ fn travel_over_a_meeting_carries_its_event_key_and_tags() {
 
     // A confirmation reports the same reason with the same evidence.
     let check = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["rich"])))
         .unwrap();
     assert_eq!(check.reasons, vec![reason.clone()]);
 }
@@ -362,7 +362,7 @@ fn a_blackout_is_reported_before_the_block_it_covers() {
         "the explanation reports the first failing reason"
     );
     let check = engine()
-        .check_slot(&request, &proposal(minutes(10 * 60 + 30), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(10 * 60 + 30), &["rich"])))
         .unwrap();
     assert_eq!(
         reason_codes(&check.reasons),
@@ -567,6 +567,53 @@ fn an_explain_limit_above_the_configured_maximum_is_a_validation_error() {
     assert_eq!(diagnostics.errors[0].code(), "explain_limit");
     let err = engine.find_availability(&request).unwrap_err();
     assert_eq!(err.code(), "invalid_request");
+
+    // A request past the explanation limit and a size cap reports both: neither
+    // check hides the other, and the explanation limit never pays for candidate
+    // generation.
+    let both = Engine::builder()
+        .limits(
+            Limits::default()
+                .with_max_explain_limit(5)
+                .with_max_participants(0),
+        )
+        .build()
+        .unwrap();
+    let mut codes: Vec<&str> = both
+        .validate(&request)
+        .errors
+        .iter()
+        .map(opportune::Diagnostic::code)
+        .collect();
+    codes.sort_unstable();
+    assert_eq!(codes, ["explain_limit", "participants_limit"]);
+}
+
+#[test]
+fn an_explain_limit_is_rejected_before_structural_matching() {
+    let engine = Engine::builder()
+        .limits(Limits::default().with_max_explain_limit(5))
+        .build()
+        .unwrap();
+    let mut request = request_at(
+        minutes(10 * 60),
+        free_participant("rich"),
+        vec![window_rule("hours", daily_window(8, 9))],
+    );
+    request.goal.parts[0].requirement = Requirement::new(vec![Term::person("ghost")]);
+    request.explain = Some(Explain::new(6));
+
+    let codes: Vec<&str> = engine
+        .validate(&request)
+        .errors
+        .iter()
+        .map(opportune::Diagnostic::code)
+        .collect();
+    assert_eq!(
+        codes,
+        ["explain_limit"],
+        "the cheap explanation cap rejects the request before requirement matching"
+    );
 }
 
 // -------------------------------------------------------------- check_slot ---
@@ -591,16 +638,13 @@ fn check_slot_agrees_with_every_offer() {
     for offer in &response.offers {
         let event = &offer.events[0];
         let check = engine()
-            .check_slot(
-                &request,
-                &Proposal {
-                    events: vec![ProposalEvent {
-                        part: event.part.clone(),
-                        start: event.start,
-                        assignment: event.assignment.clone(),
-                    }],
-                },
-            )
+            .check_slot(&request.to_slot_check(Proposal {
+                events: vec![ProposalEvent {
+                    part: event.part.clone(),
+                    start: event.start,
+                    assignment: event.assignment.clone(),
+                }],
+            }))
             .unwrap();
         assert!(check.valid, "{:?} should be bookable", event.start);
         assert!(check.reasons.is_empty());
@@ -613,7 +657,7 @@ fn check_slot_agrees_with_every_offer() {
     // An excluded start is not valid, and its reasons name the event.
     let excluded_start = minutes(10 * 60);
     let check = engine()
-        .check_slot(&request, &proposal(excluded_start, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(excluded_start, &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(reason_codes(&check.reasons), ["blocked"]);
@@ -627,7 +671,7 @@ fn check_slot_flags_a_host_with_no_calendar() {
         vec![window_rule("hours", daily_window(8, 12))],
     );
     let check = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["rich"])))
         .unwrap();
     assert!(check.valid);
     assert_eq!(check.flags, [opportune::model::OfferFlag::CalendarUnknown]);
@@ -654,7 +698,7 @@ fn check_slot_ignores_the_grid_and_the_search_window() {
     );
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(12 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(12 * 60), &["rich"])))
         .unwrap();
     assert!(
         check.valid,
@@ -715,14 +759,14 @@ fn check_slot_ignores_the_shape_and_limits_of_a_search() {
         .collect();
     assert!(errors.contains(&"candidates_limit"), "{errors:?}");
     let check = engine()
-        .check_slot(&gridded, &proposal(minutes(12 * 60), &["rich"]))
+        .check_slot(&gridded.to_slot_check(proposal(minutes(12 * 60), &["rich"])))
         .expect("a candidate-start limit does not reject a confirmation");
     assert!(!check.valid, "the window still excludes the proposed start");
 
     // The confirmation is judged on the rules alone, and reports the rule that
     // excludes the proposed start rather than the search it could not run.
     let check = engine()
-        .check_slot(&request, &proposal(minutes(12 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(12 * 60), &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(reason_codes(&check.reasons), ["outside_window"]);
@@ -759,7 +803,7 @@ fn check_slot_enforces_the_horizon() {
     request.goal.search_window = span(minutes(0), minutes(24 * 60));
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(120), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(120), &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(reason_codes(&check.reasons), ["lead_time_max"]);
@@ -782,7 +826,7 @@ fn check_slot_returns_every_failing_reason_in_precedence_order() {
     request.now = minutes(10 * 60);
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(
@@ -809,7 +853,7 @@ fn a_malformed_proposal_is_an_error() {
 
     let check = |proposal: &Proposal| {
         engine()
-            .check_slot(&request, proposal)
+            .check_slot(&request.to_slot_check(proposal.clone()))
             .map(|check| check.valid)
             .map_err(|err| err.code())
     };
@@ -853,7 +897,7 @@ fn a_malformed_proposal_is_an_error() {
         .participants
         .push(Participant::new("tom", name("UTC")));
     let err = engine()
-        .check_slot(&named_request, &proposal(minutes(9 * 60), &["tom"]))
+        .check_slot(&named_request.to_slot_check(proposal(minutes(9 * 60), &["tom"])))
         .unwrap_err();
     assert_eq!(err.code(), "proposal_host_mismatch");
 
@@ -873,12 +917,14 @@ fn a_malformed_proposal_is_an_error() {
     pair_request.participants.push(tom);
     let mut repeated = proposal(minutes(9 * 60), &["rich"]);
     repeated.events[0].assignment[0] = vec!["rich".to_owned(), "rich".to_owned()];
-    let err = engine().check_slot(&pair_request, &repeated).unwrap_err();
+    let err = engine()
+        .check_slot(&pair_request.to_slot_check(repeated))
+        .unwrap_err();
     assert_eq!(err.code(), "proposal_host_duplicated");
 
     // A well-formed two-slot assignment is checked like any other.
     let check = engine()
-        .check_slot(&pair_request, &proposal(minutes(9 * 60), &["rich", "tom"]))
+        .check_slot(&pair_request.to_slot_check(proposal(minutes(9 * 60), &["rich", "tom"])))
         .unwrap();
     assert!(check.valid);
 
@@ -887,7 +933,7 @@ fn a_malformed_proposal_is_an_error() {
     candidate.role = Role::Attendee;
     pair_request.participants.push(candidate);
     let err = engine()
-        .check_slot(&pair_request, &proposal(minutes(9 * 60), &["rich", "cand"]))
+        .check_slot(&pair_request.to_slot_check(proposal(minutes(9 * 60), &["rich", "cand"])))
         .unwrap_err();
     assert_eq!(err.code(), "proposal_host_attendee");
     // Keep `request` used after the closure borrows it.
@@ -902,9 +948,10 @@ fn the_free_check_slot_agrees_with_the_engine_method() {
         vec![window_rule("hours", daily_window(8, 12))],
     );
     let proposal = proposal(minutes(9 * 60), &["rich"]);
+    let slot = request.to_slot_check(proposal);
     assert_eq!(
-        engine().check_slot(&request, &proposal).unwrap(),
-        opportune::check_slot(&request, &proposal).unwrap()
+        engine().check_slot(&slot).unwrap(),
+        opportune::check_slot(&slot).unwrap()
     );
 }
 
@@ -1017,7 +1064,7 @@ fn an_unknown_zone_proposal_target_does_not_hide_a_request_validation_error() {
     let mut request = request_at(minutes(9 * 60), free_participant("rich"), Vec::new());
     request.goal.zone = name("Mars/Olympus");
     let err = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["rich"])))
         .unwrap_err();
     assert_eq!(err.code(), "invalid_request");
 }
@@ -1029,7 +1076,7 @@ fn a_booking_that_ends_at_the_last_supported_instant_confirms_and_one_minute_lat
     let last = after(Instant::MAX, -30);
     let request = request_at(last, free_participant("rich"), Vec::new());
     let check = engine()
-        .check_slot(&request, &proposal(last, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(last, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", reason_codes(&check.reasons));
     assert!(check.reasons.is_empty());
@@ -1043,7 +1090,7 @@ fn a_booking_that_ends_at_the_last_supported_instant_confirms_and_one_minute_lat
         by_participant: BTreeMap::new(),
     };
     let check = engine()
-        .check_slot(&travelled, &proposal(last, &["rich"]))
+        .check_slot(&travelled.to_slot_check(proposal(last, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", reason_codes(&check.reasons));
     assert_eq!(check.reserve[0].span, span(after(last, -10), last));
@@ -1053,10 +1100,10 @@ fn a_booking_that_ends_at_the_last_supported_instant_confirms_and_one_minute_lat
     let past = after(Instant::MAX, -29);
     let request = request_at(past, free_participant("rich"), Vec::new());
     let err = engine()
-        .check_slot(&request, &proposal(past, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(past, &["rich"])))
         .expect_err("the booking does not end at a representable instant");
     assert_eq!(err.code(), "proposal_out_of_range");
-    assert_eq!(err.path(), Some("/events/0/start"));
+    assert_eq!(err.path(), Some("/proposal/events/0/start"));
 
     // A blackout covering the last supported minute still excludes a booking that
     // can be represented.
@@ -1079,7 +1126,7 @@ fn a_booking_that_ends_at_the_last_supported_instant_confirms_and_one_minute_lat
         vec![blackout_rule("closed", closed)],
     );
     let check = engine()
-        .check_slot(&request, &proposal(last, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(last, &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(reason_codes(&check.reasons), ["blackout"]);
@@ -1108,7 +1155,7 @@ fn a_window_covering_the_last_minute_covers_the_travel_that_reaches_it() {
     };
 
     let check = engine()
-        .check_slot(&request, &proposal(start, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(start, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", reason_codes(&check.reasons));
     assert!(check.reasons.is_empty());
@@ -1146,7 +1193,7 @@ fn a_window_that_closes_at_midnight_covers_the_last_supported_minute() {
     );
     request.goal.parts[0].duration = Duration::from_minutes(1);
     let check = engine()
-        .check_slot(&request, &proposal(last, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(last, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", reason_codes(&check.reasons));
 
@@ -1162,7 +1209,7 @@ fn a_window_that_closes_at_midnight_covers_the_last_supported_minute() {
         )],
     );
     let check = engine()
-        .check_slot(&request, &proposal(start, &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(start, &["rich"])))
         .unwrap();
     assert!(!check.valid, "{:?}", reason_codes(&check.reasons));
     assert_eq!(reason_codes(&check.reasons), ["outside_window"]);
@@ -1316,16 +1363,13 @@ fn confirm_every_start(
     for offer in &response.offers {
         let event = &offer.events[0];
         let check = engine
-            .check_slot(
-                request,
-                &Proposal {
-                    events: vec![ProposalEvent {
-                        part: event.part.clone(),
-                        start: event.start,
-                        assignment: event.assignment.clone(),
-                    }],
-                },
-            )
+            .check_slot(&request.to_slot_check(Proposal {
+                events: vec![ProposalEvent {
+                    part: event.part.clone(),
+                    start: event.start,
+                    assignment: event.assignment.clone(),
+                }],
+            }))
             .unwrap();
         assert!(
             check.valid,
@@ -1341,7 +1385,7 @@ fn confirm_every_start(
     let mut exclusions = 0;
     for excluded in &response.excluded {
         let check = engine
-            .check_slot(request, &proposal(excluded.start, &["rich"]))
+            .check_slot(&request.to_slot_check(proposal(excluded.start, &["rich"])))
             .unwrap();
         assert!(
             !check.valid,

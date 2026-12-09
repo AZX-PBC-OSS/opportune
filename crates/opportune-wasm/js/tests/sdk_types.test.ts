@@ -49,7 +49,9 @@ import {
   safeParseGoal,
   safeParseRule,
   singleGoal,
+  singleSlotGoal,
   statusPolicy,
+  toSlotCheckRequest,
   type Block,
   type BlockStatus,
   type CalendarSpec,
@@ -70,6 +72,9 @@ import {
   type Request,
   type Rule,
   type Selector,
+  type SingleSlotGoalOptions,
+  type SlotCheckGoal,
+  type SlotCheckRequest,
   type Status,
   type StatusPolicyRule,
   type Travel,
@@ -92,6 +97,8 @@ import {
   exceptWho,
   httpStatusForError as presetHttpStatusForError,
   statusPolicy as presetStatusPolicy,
+  singleSlotGoal as presetSingleSlotGoal,
+  toSlotCheckRequest as presetToSlotCheckRequest,
   unless,
   weeklyHours,
   type BlockStatus as PresetBlockStatus,
@@ -100,6 +107,9 @@ import {
   type OpportuneErrorCode as PresetOpportuneErrorCode,
   type PublicResponse as PresetPublicResponse,
   type PublicSlotCheck as PresetPublicSlotCheck,
+  type SingleSlotGoalOptions as PresetSingleSlotGoalOptions,
+  type SlotCheckGoal as PresetSlotCheckGoal,
+  type SlotCheckRequest as PresetSlotCheckRequest,
 } from "opportune/presets";
 
 /** A Graph `dateTimeTimeZone`, as the SDK declares it. */
@@ -418,6 +428,34 @@ test("isKnownStatus narrows nullable Block.status and singleGoal accepts readonl
   assert.equal(httpStatusForError, presetHttpStatusForError);
   assert.equal(httpStatusForError(new OpportuneError("invalid_request", "bad")), 422);
   assert.equal(httpStatusForError(new OpportuneError("invalid_limits", "bad")), 500);
+});
+
+test("the confirmation documents are exported from both entry points", () => {
+  const requirement = { all: [{ person: "ana" }] };
+  const options: SingleSlotGoalOptions = { zone: "UTC" };
+  const presetOptions: PresetSingleSlotGoalOptions = options;
+  const goal: SlotCheckGoal = singleSlotGoal("30m", requirement, presetOptions);
+  const searchRequest: Request = {
+    now: "2027-03-09T15:00Z",
+    goal: singleGoal("30m", requirement, {
+      zone: "UTC",
+      searchWindow: ["2027-03-09T15:00Z", "2027-03-09T18:00Z"],
+    }),
+    participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+  };
+  const proposal = {
+    events: [{ part: "main", start: "2027-03-09T15:00Z", assignment: [["ana"]] }],
+  };
+  const request: SlotCheckRequest = toSlotCheckRequest(searchRequest, proposal);
+  assert.deepEqual(request.goal, goal);
+
+  const presetGoal: PresetSlotCheckGoal = presetSingleSlotGoal("30m", requirement, { zone: "UTC" });
+  const presetRequest: PresetSlotCheckRequest = presetToSlotCheckRequest(
+    searchRequest,
+    proposal,
+  );
+  assert.deepEqual(presetGoal, goal);
+  assert.deepEqual(presetRequest, request);
 });
 
 /**

@@ -20,8 +20,8 @@
 use opportune::Engine;
 use opportune::model::{
     Block, BlockStatus, Cap, CapMeasure, CapPer, CapPeriod, Explain, Goal, LeadTimeMax, Occurrence,
-    Participant, Proposal, Request, Requirement, Rule, RuleKind, Span, StatusEffect, StatusPolicy,
-    StatusPolicyEntry, Term, Travel, ZonePeriod,
+    Participant, Request, Requirement, Rule, RuleKind, SlotCheckRequest, Span, StatusEffect,
+    StatusPolicy, StatusPolicyEntry, Term, Travel, ZonePeriod,
 };
 use opportune::presets;
 use opportune::tags::{Selector, Tag};
@@ -79,15 +79,13 @@ pub fn spec_workloads(engine: &Engine) -> [Workload; 2] {
     ]
 }
 
-/// One confirm-time workload: the request, and the proposal a caller checks
-/// before committing.
+/// One confirm-time workload: the confirmation a caller hands the engine before
+/// committing.
 pub struct SlotWorkload {
     /// A stable identifier, used as the benchmark's name.
     pub id: &'static str,
-    /// The request the proposal belongs to.
-    pub request: Request,
-    /// The booking a caller is about to confirm.
-    pub proposal: Proposal,
+    /// The confirmation, carrying the booking about to be committed.
+    pub request: SlotCheckRequest,
 }
 
 /// The confirm-time workload: the first offer a search over the single-term
@@ -113,8 +111,7 @@ pub fn slot_workload(engine: &Engine) -> SlotWorkload {
         .to_proposal();
     SlotWorkload {
         id: "check_slot",
-        request: workload.request.clone(),
-        proposal,
+        request: workload.request.to_slot_check(proposal),
     }
 }
 

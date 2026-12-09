@@ -1,7 +1,7 @@
 /**
- * `opportune/presets`: the rule, goal and offer builders, the one error a caller
- * catches, the public projections, the package's own constants, and the generated
- * types.
+ * `opportune/presets`: the rule, goal, confirmation and offer builders, the one
+ * error a caller catches, the public projections, the package's own constants, and
+ * the generated types.
  *
  * Every export here is pure TypeScript — builders that are functions of their
  * arguments, the class those builders raise, projections that read an answer they are
@@ -60,7 +60,10 @@ export {
   offerToProposal,
   person,
   singleGoal,
+  singleSlotGoal,
+  toSlotCheckRequest,
   type SingleGoalOptions,
+  type SingleSlotGoalOptions,
 } from "./sugar.js";
 export {
   publicResponse,

@@ -21,7 +21,7 @@ from opportune import (
     http_status_for_error,
     with_updates,
 )
-from tests.fastapi_helpers import EXPLAINED, REQUEST, create_app
+from tests.fastapi_helpers import EXPLAINED, REQUEST, confirmation, create_app
 
 CALENDAR_VIEW: dict[str, Any] = {
     "value": [
@@ -121,12 +121,12 @@ def test_a_proposal_that_does_not_fit_is_a_422_the_client_can_act_on() -> None:
         "events": [{"part": "other", "start": "2027-03-09T15:00Z", "assignment": [["ana"]]}]
     }
     with TestClient(app) as client:
-        refused = client.post("/check-slot", json={"request": REQUEST, "proposal": proposal})
+        refused = client.post("/check-slot", json=confirmation(REQUEST, proposal))
         accepted = client.post(
             "/check-slot",
-            json={
-                "request": REQUEST,
-                "proposal": {
+            json=confirmation(
+                REQUEST,
+                {
                     "events": [
                         {
                             "part": "main",
@@ -135,7 +135,7 @@ def test_a_proposal_that_does_not_fit_is_a_422_the_client_can_act_on() -> None:
                         }
                     ]
                 },
-            },
+            ),
         )
 
     assert accepted.status_code == 200, accepted.text
@@ -144,7 +144,10 @@ def test_a_proposal_that_does_not_fit_is_a_422_the_client_can_act_on() -> None:
     assert refused.status_code == 422, refused.text
     envelope = refused.json()
     assert set(envelope) == {"code", "message", "path", "errors"}
-    assert (envelope["code"], envelope["path"]) == ("proposal_part_unknown", "/events/0/part")
+    assert (envelope["code"], envelope["path"]) == (
+        "proposal_part_unknown",
+        "/proposal/events/0/part",
+    )
     assert envelope["errors"] == []
 
 

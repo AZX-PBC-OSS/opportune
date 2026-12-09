@@ -44,6 +44,7 @@ import {
   person,
   rest,
   singleGoal,
+  toSlotCheckRequest,
   upgradeCalendar,
   upgradeGoal,
   upgradeRule,
@@ -226,7 +227,7 @@ test("a start too soon after the last job is refused naming that job", () => {
   // The offer the engine made confirms, carrying the same holds: a server books
   // what it showed, and the check agrees with the search.
   const chosen = offerToProposal(response.offers[0]);
-  const confirmed = engine.checkSlot(request, chosen);
+  const confirmed = engine.checkSlot(toSlotCheckRequest(request, chosen));
   assert.equal(confirmed.valid, true);
   assert.deepEqual(
     confirmed.reserve.map(
@@ -241,7 +242,7 @@ test("a start too soon after the last job is refused naming that job", () => {
   const tooSoon = {
     events: [{ part: "visit", start: "2027-03-08T20:15Z", assignment: [["bob"]] }],
   };
-  const refused = engine.checkSlot(request, tooSoon);
+  const refused = engine.checkSlot(toSlotCheckRequest(request, tooSoon));
   assert.equal(refused.valid, false);
   assert.deepEqual(
     refused.reasons.map((reason) => [reason.code, reason.participant, reason.event_key]),
@@ -854,10 +855,10 @@ test("single-query optional resource tiering distinguishes slots with and withou
     events: [{ part: "demo", start: offerStart(withRoom[0]), assignment: [["se-1"], ["sales-1"], ["room-b"]] }],
   };
   assert.throws(
-    () => engine.checkSlot(optionalRequest, withRoomProposal),
-    (error) => error instanceof OpportuneError && error.code === "proposal_host_count" && error.path === "/events/0/assignment/2",
+    () => engine.checkSlot(toSlotCheckRequest(optionalRequest, withRoomProposal)),
+    (error) => error instanceof OpportuneError && error.code === "proposal_host_count" && error.path === "/proposal/events/0/assignment/2",
   );
-  const confirmedWithRoom = engine.checkSlot(makeRequest(1), withRoomProposal);
+  const confirmedWithRoom = engine.checkSlot(toSlotCheckRequest(makeRequest(1), withRoomProposal));
   assert.equal(confirmedWithRoom.valid, true);
 });
 
@@ -880,13 +881,13 @@ test("a proposal whose travel runs past the supported range is rejected with its
   };
 
   assert.throws(
-    () => engine.checkSlot(request, {
+    () => engine.checkSlot(toSlotCheckRequest(request, {
       events: [{ part: "main", start: "2099-12-31T23:30Z", assignment: [["ana"]] }],
-    }),
+    })),
     (error) =>
       error instanceof OpportuneError &&
       error.code === "proposal_out_of_range" &&
-      error.path === "/events/0/start" &&
+      error.path === "/proposal/events/0/start" &&
       error.message.includes("ana"),
   );
 
@@ -936,9 +937,9 @@ test("provider event IDs and event keys survive adapter conversion into conflict
 
   // Checking the exact hour the shared interview occupies returns both hosts'
   // conflicts carrying the preserved event_key and category tags.
-  const clash = engine.checkSlot(request, {
+  const clash = engine.checkSlot(toSlotCheckRequest(request, {
     events: [{ part: "panel", start: "2027-03-09T15:00Z", assignment: [["ana"], ["bo"]] }],
-  });
+  }));
   assert.equal(clash.valid, false);
   const boReason = clash.reasons.find((r) => r.participant === "bo");
   assert.ok(boReason !== undefined);
@@ -965,7 +966,7 @@ test("last-second checkSlot catches a fresh calendar clash and validates off-gri
   const listed = engine.findAvailability(baseRequest);
   const chosen = offerToProposal(listed.offers[0]);
   assert.equal(chosen.events[0].part, "consult");
-  assert.equal(engine.checkSlot(baseRequest, chosen).valid, true);
+  assert.equal(engine.checkSlot(toSlotCheckRequest(baseRequest, chosen)).valid, true);
 
   // 2. Last-second race: another booking lands on Ana's calendar before write.
   const afterRace = {
@@ -978,7 +979,7 @@ test("last-second checkSlot catches a fresh calendar clash and validates off-gri
       })],
     }],
   };
-  const raceCheck = engine.checkSlot(afterRace, chosen);
+  const raceCheck = engine.checkSlot(toSlotCheckRequest(afterRace, chosen));
   assert.equal(raceCheck.valid, false);
   assert.deepEqual(
     raceCheck.reasons.map((r) => [r.code, r.participant, r.event_key, r.tags]),
@@ -988,9 +989,9 @@ test("last-second checkSlot catches a fresh calendar clash and validates off-gri
   // 3. Internal scheduling override: checkSlot validates an off-grid start
   // (14:05Z) and a start outside the search window (next day) against all rules.
   const offGrid = { events: [{ part: "consult", start: "2027-03-08T14:05Z", assignment: [["ana"]] }] };
-  assert.equal(engine.checkSlot(baseRequest, offGrid).valid, true);
+  assert.equal(engine.checkSlot(toSlotCheckRequest(baseRequest, offGrid)).valid, true);
   const outsideWindow = { events: [{ part: "consult", start: "2027-03-09T14:05Z", assignment: [["ana"]] }] };
-  assert.equal(engine.checkSlot(baseRequest, outsideWindow).valid, true);
+  assert.equal(engine.checkSlot(toSlotCheckRequest(baseRequest, outsideWindow)).valid, true);
 });
 
 test("stored rules, goals and calendars round-trip through upgrade entry points for document stores", () => {

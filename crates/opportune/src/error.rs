@@ -196,7 +196,9 @@ pub enum Error {
         /// What is wrong, naming the part, term or participant.
         message: String,
         /// The RFC 6901 JSON pointer into the proposal of the field that does
-        /// not fit, when one field is at fault.
+        /// not fit, rooted at `/proposal`: fields inside an event are named at
+        /// `/proposal/events/{index}/...` and a collection-level failure at
+        /// `/proposal/events`.
         path: Option<String>,
     },
 }
@@ -229,9 +231,11 @@ impl Error {
     /// The RFC 6901 JSON pointer of the field a failure is about, when one field
     /// is at fault.
     ///
-    /// A malformed proposal's pointer is into the proposal. A rejected request
-    /// keeps its [`Diagnostic`] findings in [`Error::InvalidRequest`], and each of
-    /// those carries its own pointer, so this method answers `None` for it.
+    /// A malformed proposal's pointer is into the proposal a
+    /// [`SlotCheckRequest`](crate::model::SlotCheckRequest) carries, so it is
+    /// rooted at `/proposal` beside the request fields. A rejected request keeps
+    /// its [`Diagnostic`] findings in [`Error::InvalidRequest`], and each of those
+    /// carries its own pointer, so this method answers `None` for it.
     #[must_use]
     pub fn path(&self) -> Option<&str> {
         match self {

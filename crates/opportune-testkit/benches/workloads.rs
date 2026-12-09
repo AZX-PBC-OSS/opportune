@@ -84,7 +84,7 @@ fn search(c: &mut Criterion) {
     group.bench_function(confirm.id, |bencher| {
         bencher.iter(|| {
             engine
-                .check_slot(&confirm.request, &confirm.proposal)
+                .check_slot(&confirm.request)
                 .expect("a found slot is a valid proposal")
         });
     });

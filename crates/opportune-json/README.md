@@ -33,7 +33,7 @@ fn evaluate(document: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 ```
 
-You can also run the full JSON-in, JSON-out pipeline in one call with `opportune_json::find_availability(&engine, request_json)`, `check_slot`, `validate`, and `required_ranges`; each takes the `&Engine` to run on.
+You can also run the full JSON-in, JSON-out pipeline in one call with `opportune_json::find_availability(&engine, request_json)`, `check_slot`, `validate`, and `required_ranges`; each takes the `&Engine` to run on. `check_slot(&engine, confirmation_json)` reads one closed `SlotCheckRequest` carrying a `SlotCheckGoal` and its embedded proposal. Use `parse_slot_check_request` when parsing and evaluation are separate steps.
 
 ## Documentation
 

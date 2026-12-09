@@ -43,13 +43,13 @@ import type {
   Diagnostics,
   Goal,
   Limits,
-  Proposal,
   RangesQuery,
   Request,
   RequiredRanges,
   Response,
   Rule,
   SlotCheck,
+  SlotCheckRequest,
 } from "./generated/types.js";
 
 /**
@@ -168,25 +168,31 @@ export class Engine {
   }
 
   /**
-   * Judges one proposed booking against the same request.
+   * Judges one proposed booking against the same participants, rules and
+   * calendars.
    *
-   * @throws OpportuneError when either document is rejected. A proposal that does
+   * `request` is a confirmation document: the goal, the proposal and the
+   * participants, rules, occurrences, excluded event keys and calendars the check
+   * reads. It carries no search window, grid, candidate starts or display zone,
+   * which confirmation never reads. The package's `toSlotCheckRequest` projects a
+   * search request down to one.
+   *
+   * @throws OpportuneError when the document is rejected. A proposal that does
    *   not fit the request — an unknown part, the wrong number of terms or hosts —
    *   names the proposal field at fault in `.path`.
    */
-  checkSlot(request: Request, proposal: Proposal): SlotCheck {
-    return readDocument<SlotCheck>(this.checkSlotJson(request, proposal));
+  checkSlot(request: SlotCheckRequest): SlotCheck {
+    return readDocument<SlotCheck>(this.checkSlotJson(request));
   }
 
   /**
    * The same judgement as {@link Engine.checkSlot}, as its JSON text.
    *
-   * @throws OpportuneError when either document is rejected.
+   * @throws OpportuneError when the document is rejected.
    */
-  checkSlotJson(request: Request, proposal: Proposal): string {
-    const requestJson = documentText(request, "the request");
-    const proposalJson = documentText(proposal, "the proposal");
-    return translated(() => binding(this).check_slot_json(requestJson, proposalJson));
+  checkSlotJson(request: SlotCheckRequest): string {
+    const requestJson = documentText(request, "the confirmation");
+    return translated(() => binding(this).check_slot_json(requestJson));
   }
 
   /**
@@ -481,14 +487,14 @@ export function findAvailabilityJson(request: Request): string {
   return shared().findAvailabilityJson(request);
 }
 
-/** Judges one proposed booking against `request`, from the shared engine. */
-export function checkSlot(request: Request, proposal: Proposal): SlotCheck {
-  return shared().checkSlot(request, proposal);
+/** Judges one proposed booking against the confirmation, from the shared engine. */
+export function checkSlot(request: SlotCheckRequest): SlotCheck {
+  return shared().checkSlot(request);
 }
 
 /** The same judgement as {@link checkSlot}, as its JSON text. */
-export function checkSlotJson(request: Request, proposal: Proposal): string {
-  return shared().checkSlotJson(request, proposal);
+export function checkSlotJson(request: SlotCheckRequest): string {
+  return shared().checkSlotJson(request);
 }
 
 /** The request's static errors and warnings, from the shared engine. */

@@ -1,9 +1,10 @@
 //! The JSON Schema bundle generated from the wire shapes.
 //!
 //! One document carries the whole wire format as named definitions, so a language
-//! binding can generate one model set from one file: the request a caller sends,
-//! the response it reads, and the pieces it stores on their own — a rule, a
-//! calendar, a goal, the limits — all reachable from `$defs` by name.
+//! binding can generate one model set from one file: the search request and the
+//! confirmation a caller sends, the response it reads, and the pieces it stores on
+//! their own (a rule, a calendar, a goal, the limits), all reachable from `$defs` by
+//! name.
 //!
 //! The bundle is generated from the same derives serde reads, so it cannot drift
 //! from the format. It is then normalised in five ways, each of which states
@@ -54,6 +55,7 @@ use serde_json::{Map, Value};
 use crate::wire::{
     WireBlock, WireCalendarSpec, WireDiagnostics, WireGoal, WireLimits, WireProposal,
     WireRangesQuery, WireRequest, WireRequiredRanges, WireResponse, WireRule, WireSlotCheck,
+    WireSlotCheckGoal, WireSlotCheckRequest,
 };
 
 /// The JSON Schema dialect the bundle is written in.
@@ -175,6 +177,8 @@ pub fn schema() -> Value {
 /// reaches, in `generator`.
 fn register_definitions(generator: &mut SchemaGenerator) {
     generator.subschema_for::<WireRequest>();
+    generator.subschema_for::<WireSlotCheckRequest>();
+    generator.subschema_for::<WireSlotCheckGoal>();
     generator.subschema_for::<WireResponse>();
     generator.subschema_for::<WireProposal>();
     generator.subschema_for::<WireSlotCheck>();

@@ -243,7 +243,7 @@ fn the_participant_and_block_ceilings_are_answered() {
     // An offered slot confirms, at the same ceiling.
     let offer = &response.offers[0];
     let check = engine
-        .check_slot(&request, &offer.to_proposal())
+        .check_slot(&request.to_slot_check(offer.to_proposal()))
         .expect("a proposal built from an offer is well formed");
     assert!(check.valid, "an offered slot confirms: {:?}", check.reasons);
     assert_eq!(check.flags, offer.flags);
@@ -567,7 +567,7 @@ fn the_block_allowance_spread_across_the_pool_is_answered() {
         // booking it judges.
         let offer = &response.offers[0];
         let check = engine
-            .check_slot(&request, &offer.to_proposal())
+            .check_slot(&request.to_slot_check(offer.to_proposal()))
             .expect("a proposal built from an offer is well formed");
         assert!(
             check.valid,

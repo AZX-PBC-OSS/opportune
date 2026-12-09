@@ -223,12 +223,12 @@ fn a_daily_count_cap_at_capacity_still_books_the_event_being_moved() {
     assert_eq!(offered(&with), [slot], "the moved event's count is gone");
 
     let accepted = engine
-        .check_slot(&build(&["evt_a"]), &proposal(slot, &["ana"]))
+        .check_slot(&build(&["evt_a"]).to_slot_check(proposal(slot, &["ana"])))
         .unwrap();
     assert!(accepted.valid, "the same slot confirms at capacity");
     assert!(accepted.reasons.is_empty());
     let refused = engine
-        .check_slot(&build(&[]), &proposal(slot, &["ana"]))
+        .check_slot(&build(&[]).to_slot_check(proposal(slot, &["ana"])))
         .unwrap();
     assert!(
         !refused.valid,
@@ -269,7 +269,7 @@ fn a_weekly_minutes_cap_at_capacity_still_books_the_event_being_moved() {
     );
     assert!(
         engine
-            .check_slot(&build(&["evt_a"]), &proposal(slot, &["ana"]))
+            .check_slot(&build(&["evt_a"]).to_slot_check(proposal(slot, &["ana"])))
             .unwrap()
             .valid
     );
@@ -340,7 +340,7 @@ fn a_pooled_cap_at_capacity_still_books_the_event_being_moved() {
     );
     assert!(
         engine
-            .check_slot(&build(&["evt_a"]), &proposal(slot, &["ana"]))
+            .check_slot(&build(&["evt_a"]).to_slot_check(proposal(slot, &["ana"])))
             .unwrap()
             .valid
     );
@@ -469,7 +469,7 @@ fn a_multi_host_panel_at_capacity_books_the_event_being_moved_for_every_host() {
     );
     assert!(
         engine
-            .check_slot(&build(&["evt_a"]), &panel_proposal)
+            .check_slot(&build(&["evt_a"]).to_slot_check(panel_proposal))
             .unwrap()
             .valid
     );
@@ -520,7 +520,7 @@ fn an_earlier_start_after_a_late_event_is_bookable_when_that_event_moves() {
     );
     assert!(
         engine
-            .check_slot(&build(&["evt_late"]), &proposal(slot, &["ana"]))
+            .check_slot(&build(&["evt_late"]).to_slot_check(proposal(slot, &["ana"])))
             .unwrap()
             .valid
     );
@@ -676,7 +676,7 @@ fn an_over_long_exclusion_list_is_refused_by_search_and_by_confirmation() {
     assert_eq!(
         findings(
             engine
-                .check_slot(&build(), &proposal(slot, &["ana"]))
+                .check_slot(&build().to_slot_check(proposal(slot, &["ana"])))
                 .map(|_| ()),
             "a confirmation",
         ),

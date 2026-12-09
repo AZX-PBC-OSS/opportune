@@ -172,7 +172,7 @@ fn render_response(out: &mut String, engine: &Engine, request: &Request, respons
 
         // Handing an offer back is how a caller confirms it, so the confirmation
         // is part of the answer under test.
-        match engine.check_slot(request, &offer.to_proposal()) {
+        match engine.check_slot(&request.to_slot_check(offer.to_proposal())) {
             Ok(check) => {
                 emit!(
                     out,

@@ -344,7 +344,7 @@ fn an_each_cap_excludes_only_the_day_the_participant_has_filled() {
 
     // `check_slot` reports the same cap for the excluded start.
     let check = engine
-        .check_slot(&request, &proposal(utc(MONDAY, 14, 0), &["ana"]))
+        .check_slot(&request.to_slot_check(proposal(utc(MONDAY, 14, 0), &["ana"])))
         .unwrap();
     assert!(!check.valid);
     let reason = check
@@ -841,7 +841,7 @@ fn an_all_day_block_blocks_its_day_but_never_counts_toward_a_cap() {
 
     // Tuesday, a different day of the same week, is bookable.
     let check = engine
-        .check_slot(&request, &proposal(utc(TUESDAY, 14, 0), &["ana"]))
+        .check_slot(&request.to_slot_check(proposal(utc(TUESDAY, 14, 0), &["ana"])))
         .unwrap();
     assert!(check.valid, "the rest of the week stays bookable");
 }
@@ -1087,7 +1087,7 @@ fn rest_keeps_precedence_over_a_cap_the_same_start_trips() {
     );
 
     let check = engine
-        .check_slot(&request, &proposal(start, &["ana"]))
+        .check_slot(&request.to_slot_check(proposal(start, &["ana"])))
         .unwrap();
     assert!(!check.valid);
     let codes: Vec<ReasonCode> = check.reasons.iter().map(|reason| reason.code).collect();

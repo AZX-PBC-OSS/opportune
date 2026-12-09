@@ -195,10 +195,7 @@ fn reserve_holds_an_attendees_travel_like_an_assigned_hosts() {
 
     // A confirmation reports the same reserve as the offer it confirms.
     let check = engine
-        .check_slot(
-            &request,
-            &proposal(utc(9, 0), offer.events[0].assignment.clone()),
-        )
+        .check_slot(&request.to_slot_check(proposal(utc(9, 0), offer.events[0].assignment.clone())))
         .expect("the offer's assignment is well formed");
     assert_eq!(check.reserve, offer.events[0].reserve);
 }
@@ -595,16 +592,13 @@ fn overlapping_multi_slot_terms_replace_the_witness_to_reach_the_lexicographic_a
 
     // The confirmation path must reach the same answer for the same proposal.
     let checked = engine
-        .check_slot(
-            &request,
-            &proposal(
-                utc(9, 0),
-                vec![
-                    vec!["ha".to_owned()],
-                    vec!["hc".to_owned(), "hd".to_owned()],
-                ],
-            ),
-        )
+        .check_slot(&request.to_slot_check(proposal(
+            utc(9, 0),
+            vec![
+                vec!["ha".to_owned()],
+                vec!["hc".to_owned(), "hd".to_owned()],
+            ],
+        )))
         .expect("check_slot succeeds");
     assert!(checked.valid, "{:?}", checked.reasons);
 }
@@ -653,16 +647,13 @@ fn extreme_weights_across_overlapping_multi_slot_terms_keep_the_heaviest_pair() 
     );
 
     let checked = engine
-        .check_slot(
-            &request,
-            &proposal(
-                utc(9, 0),
-                vec![
-                    vec!["hi1".to_owned(), "hi2".to_owned()],
-                    vec!["lo1".to_owned()],
-                ],
-            ),
-        )
+        .check_slot(&request.to_slot_check(proposal(
+            utc(9, 0),
+            vec![
+                vec!["hi1".to_owned(), "hi2".to_owned()],
+                vec!["lo1".to_owned()],
+            ],
+        )))
         .expect("check_slot succeeds");
     assert!(checked.valid, "{:?}", checked.reasons);
 }

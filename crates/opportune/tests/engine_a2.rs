@@ -200,7 +200,7 @@ fn an_unavailable_attendee_excludes_every_start_with_a_start_level_reason() {
 
     // A confirmation judges the attendee too, even though nobody assigns them.
     let check = engine()
-        .check_slot(&request, &proposal(instant(9, 0), vec![vec!["xx"]]))
+        .check_slot(&request.to_slot_check(proposal(instant(9, 0), vec![vec!["xx"]])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(
@@ -965,19 +965,13 @@ fn check_slot_rejects_a_host_repeated_across_terms() {
     );
     let request = request_for(part, vec![ana, bo]);
     let err = engine()
-        .check_slot(
-            &request,
-            &proposal(instant(9, 0), vec![vec!["ana"], vec!["ana"]]),
-        )
+        .check_slot(&request.to_slot_check(proposal(instant(9, 0), vec![vec!["ana"], vec!["ana"]])))
         .unwrap_err();
     assert_eq!(err.code(), "proposal_host_duplicated");
 
     // Two distinct hosts are a well-formed proposal, and the booking is valid.
     let check = engine()
-        .check_slot(
-            &request,
-            &proposal(instant(9, 0), vec![vec!["ana"], vec!["bo"]]),
-        )
+        .check_slot(&request.to_slot_check(proposal(instant(9, 0), vec![vec!["ana"], vec!["bo"]])))
         .unwrap();
     assert!(check.valid);
 }
@@ -1001,10 +995,7 @@ fn check_slot_judges_every_assigned_host_and_every_attendee_in_id_order() {
     );
     let request = request_for(part, vec![bo, zed, ana]);
     let check = engine()
-        .check_slot(
-            &request,
-            &proposal(instant(9, 0), vec![vec!["bo"], vec!["ana"]]),
-        )
+        .check_slot(&request.to_slot_check(proposal(instant(9, 0), vec![vec!["bo"], vec!["ana"]])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(

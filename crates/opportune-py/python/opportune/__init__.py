@@ -10,7 +10,9 @@ a FastAPI route can declare them directly:
     response: Response = engine.find_availability(request)
 
 ``opportune.presets`` builds the common rules, the single-part sugar below builds
-the common goal, terms and proposal, and ``opportune.adapters.graph`` /
+the common goal, terms and proposal, ``single_slot_goal`` builds the confirmation
+goal, ``to_slot_check_request`` projects a search request and proposal into the
+confirmation ``check_slot`` reads, and ``opportune.adapters.graph`` /
 ``opportune.adapters.google`` convert provider payloads into blocks.
 """
 
@@ -81,6 +83,8 @@ from opportune._models import (
     Rule,
     Selector,
     SlotCheck,
+    SlotCheckGoal,
+    SlotCheckRequest,
     Span,
     Status,
     StatusEffect,
@@ -156,6 +160,8 @@ from opportune.sugar import (
     offer_to_proposal,
     person,
     single_goal,
+    single_slot_goal,
+    to_slot_check_request,
 )
 
 __all__ = [
@@ -235,6 +241,8 @@ __all__ = [
     "Selector",
     "SelectorInput",
     "SlotCheck",
+    "SlotCheckGoal",
+    "SlotCheckRequest",
     "Span",
     "Status",
     "StatusEffect",
@@ -288,7 +296,9 @@ __all__ = [
     "required_ranges_json",
     "required_ranges_json_async",
     "single_goal",
+    "single_slot_goal",
     "sugar",
+    "to_slot_check_request",
     "unless",
     "upgrade_calendar",
     "upgrade_goal",

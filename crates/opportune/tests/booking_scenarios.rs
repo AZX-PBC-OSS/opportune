@@ -248,7 +248,7 @@ fn field_service_travel_composes_with_clearance_and_exempts_customer() {
     // Confirming the offered slot preserves the exact travel holds; a start
     // inside the prior job's travel_after fails citing its event_key.
     let confirmed = engine
-        .check_slot(&request, &offer.to_proposal())
+        .check_slot(&request.to_slot_check(offer.to_proposal()))
         .expect("check_slot succeeds");
     assert!(confirmed.valid);
     assert_eq!(confirmed.reserve, offer.events[0].reserve);
@@ -261,7 +261,7 @@ fn field_service_travel_composes_with_clearance_and_exempts_customer() {
         }],
     };
     let refused = engine
-        .check_slot(&request, &too_soon)
+        .check_slot(&request.to_slot_check(too_soon))
         .expect("check_slot runs");
     assert!(!refused.valid);
     assert_eq!(refused.reasons.len(), 1);
@@ -530,12 +530,12 @@ fn multi_resource_sales_call_and_single_query_optional_room_tiering() {
         }],
     };
     let rejected = engine
-        .check_slot(&optional_req, &with_room_proposal)
+        .check_slot(&optional_req.to_slot_check(with_room_proposal.clone()))
         .expect_err("assigning a room into an at_least(0) term is malformed");
     assert_eq!(rejected.code(), "proposal_host_count");
 
     let confirmed = engine
-        .check_slot(&build(1, true, BTreeMap::new()), &with_room_proposal)
+        .check_slot(&build(1, true, BTreeMap::new()).to_slot_check(with_room_proposal))
         .expect("required-room check_slot succeeds");
     assert!(confirmed.valid);
 }
@@ -727,7 +727,12 @@ fn last_second_check_slot_catches_race_with_event_key_and_allows_off_grid_overri
     let listed = engine.find_availability(&request).expect("list slots");
     let offer = first_offer(&listed, "off-grid override");
     let proposal = offer.to_proposal();
-    assert!(engine.check_slot(&request, &proposal).expect("check").valid);
+    assert!(
+        engine
+            .check_slot(&request.to_slot_check(proposal.clone()))
+            .expect("check")
+            .valid
+    );
 
     // Concurrent booking arrives right before commit.
     let mut raced = request.clone();
@@ -736,7 +741,9 @@ fn last_second_check_slot_catches_race_with_event_key_and_allows_off_grid_overri
     race_block.tags = vec![tag("consult")];
     raced.participants[0].calendar = Some(vec![race_block]);
 
-    let race_check = engine.check_slot(&raced, &proposal).expect("race check");
+    let race_check = engine
+        .check_slot(&raced.to_slot_check(proposal.clone()))
+        .expect("race check");
     assert!(!race_check.valid);
     assert_eq!(race_check.reasons.len(), 1);
     assert_eq!(race_check.reasons[0].code, ReasonCode::Blocked);
@@ -757,7 +764,7 @@ fn last_second_check_slot_catches_race_with_event_key_and_allows_off_grid_overri
     };
     assert!(
         engine
-            .check_slot(&request, &off_grid)
+            .check_slot(&request.to_slot_check(off_grid))
             .expect("override")
             .valid
     );

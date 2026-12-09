@@ -200,10 +200,11 @@ type SlotAnswer = (bool, Vec<Reason>, Vec<OfferFlag>, Vec<ReserveSpan>);
 
 fn slot_answer(request: &Request, start: Instant) -> SlotAnswer {
     let check = engine()
-        .check_slot(
-            request,
-            &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            start,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("the fixture request and proposal are valid");
     (check.valid, check.reasons, check.flags, check.reserve)
 }

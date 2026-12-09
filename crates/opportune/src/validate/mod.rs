@@ -21,7 +21,7 @@ use crate::Engine;
 use crate::error::{Diagnostic, Diagnostics};
 use crate::eval::{FixedMinutes, PreResolved, candidate_starts_limited};
 use crate::intervals::Span as MinuteSpan;
-use crate::model::Request;
+use crate::model::{EvalInput, Request, SlotCheckRequest};
 use crate::rules::{Applicable, RuleMatcher};
 use crate::time::{Instant, StartBound, WorkingCalendar, ZoneSchedule};
 
@@ -72,10 +72,15 @@ fn validated_search<'a>(
     // A search judges only the starts inside its window, so a `working_days`
     // horizon past the window's end allows every one of them: the calendar walk is
     // bounded there rather than run to the end of the supported calendar.
-    let mut common = common_checks(engine, request, Some(request.goal.search_window.end()));
-    // A request the cheap caps and duration bounds rejected is answered by that
-    // phase alone: the candidate generation a search check would pay for is
-    // exactly the work the cap just refused.
+    let mut common = common_checks(
+        engine,
+        request.eval_input(),
+        Some(request),
+        Some(request.goal.search_window.end()),
+    );
+    // A request the cheap caps, duration bounds or explanation limit rejected is
+    // answered by that phase alone: the structural matching and candidate
+    // generation a search check would pay for is exactly the work it refused.
     let (candidates, cursor) = if common.stopped_at_cap {
         (Vec::new(), None)
     } else {
@@ -102,11 +107,11 @@ fn validated_search<'a>(
 /// repeat them.
 pub(crate) fn validate_for_slot<'a>(
     engine: &Engine,
-    request: &'a Request,
+    request: &'a SlotCheckRequest,
 ) -> (Diagnostics, Option<PreResolved<'a>>) {
     // A confirmation judges the start it proposes, which it may have chosen
     // outside the search window, so its horizons are resolved exactly.
-    let mut common = common_checks(engine, request, None);
+    let mut common = common_checks(engine, request.eval_input(), None, None);
     let pre = common.take_pre_resolved(request.participants.len());
     (common.diagnostics, pre)
 }
@@ -146,7 +151,8 @@ impl<'a> CommonChecks<'a> {
 
 fn common_checks<'a>(
     engine: &Engine,
-    request: &'a Request,
+    input: EvalInput<'a>,
+    search: Option<&Request>,
     horizon_end: Option<Instant>,
 ) -> CommonChecks<'a> {
     let mut common = CommonChecks::default();
@@ -155,40 +161,41 @@ fn common_checks<'a>(
     // and bound every later pass, so they run before the structural, requirement
     // and matching work. A request past one is reported without paying for the
     // work it would have justified: a huge rule set or requirement graph never
-    // reaches the flow construction that made it expensive.
-    limits::check_limits(engine, request, &mut common.diagnostics);
-    limits::check_durations(engine, request, &mut common.diagnostics);
+    // reaches the flow construction that made it expensive. The explanation cap
+    // is search-only, so only a search supplies that field; a confirmation never
+    // reads or validates one.
+    if let Some(request) = search {
+        limits::check_explain_limit(engine, request, &mut common.diagnostics);
+    }
+    limits::check_limits(engine, input, &mut common.diagnostics);
+    limits::check_durations(engine, input, &mut common.diagnostics);
     if !common.diagnostics.is_valid() {
         common.stopped_at_cap = true;
         return common;
     }
 
-    let structure = shape::check_structure(engine, request, &mut common.diagnostics);
+    let structure = shape::check_structure(engine, input, &mut common.diagnostics);
     common.schedules = structure.schedules;
     common.calendars = structure.calendars;
     // A goal that is not exactly one part is rejected by `part_count`, and the
     // requirement of a request the engine will not book is work nobody asked for:
     // a large multi-part goal would pay for every part's matching to answer a
     // question the part count already settled.
-    if request.goal.parts.len() == 1 {
-        requirements::check_requirement(
-            request,
-            &structure.participant_ids,
-            &mut common.diagnostics,
-        );
+    if input.parts.len() == 1 {
+        requirements::check_requirement(input, &structure.participant_ids, &mut common.diagnostics);
     }
 
-    let Some(part) = request.goal.part() else {
+    let Some(part) = input.part() else {
         return common;
     };
     let db = engine.time_zone_database();
-    let Ok(event) = db.zone(request.goal.zone.as_str()) else {
+    let Ok(event) = db.zone(input.zone.as_str()) else {
         return common;
     };
 
-    warnings::check_rule_reachability(request, &part.tags, &mut common.diagnostics);
-    warnings::warn_about_ignored_resource_holds(request, &part.tags, &mut common.diagnostics);
-    warnings::warn_about_keyless_blocks(request, &part.tags, &mut common.diagnostics);
+    warnings::check_rule_reachability(input, &part.tags, &mut common.diagnostics);
+    warnings::warn_about_ignored_resource_holds(input, &part.tags, &mut common.diagnostics);
+    warnings::warn_about_keyless_blocks(input, &part.tags, &mut common.diagnostics);
 
     // Select applicable rules once per participant and reuse them across the
     // horizon warnings, standalone window warnings, and evaluation. The booking
@@ -196,9 +203,9 @@ fn common_checks<'a>(
     // rather than once per participant, and every `who` is prepared for repeated
     // matching, so the request's cost follows its rules rather than its rules
     // times its participants.
-    let matcher = RuleMatcher::new(&request.rules, &part.tags);
-    let mut applicable_rules = Vec::with_capacity(request.participants.len());
-    for participant in &request.participants {
+    let matcher = RuleMatcher::new(input.rules, &part.tags);
+    let mut applicable_rules = Vec::with_capacity(input.participants.len());
+    for participant in input.participants {
         applicable_rules.push(matcher.select(participant.context()));
     }
 
@@ -211,10 +218,10 @@ fn common_checks<'a>(
         // position means a `working_days` maximum walks its calendar once however
         // many participants the rule applies to.
         let mut bounds: BTreeMap<usize, StartBound> = BTreeMap::new();
-        for (participant, applicable) in request.participants.iter().zip(&applicable_rules) {
+        for (participant, applicable) in input.participants.iter().zip(&applicable_rules) {
             warnings::warn_if_horizon_ends_first(
                 calendars,
-                request,
+                input,
                 applicable,
                 &participant.id,
                 &event,

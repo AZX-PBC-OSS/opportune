@@ -15,7 +15,7 @@ import {
 } from "opportune";
 import { calendarViewToBlocks } from "opportune/adapters/graph";
 import { eventsListToBlocks } from "opportune/adapters/google";
-import { businessHours, person, singleGoal } from "opportune/presets";
+import { businessHours, person, singleGoal, toSlotCheckRequest } from "opportune/presets";
 import { init } from "opportune/web";
 import wasmUrl from "opportune/opportune_wasm_bg.wasm?url";
 
@@ -107,7 +107,7 @@ describe("opportune in browsers and Web Workers", () => {
     if (offer === undefined) {
       throw new Error("the golden request produced no offer to check");
     }
-    const check = checkSlot(goldenRequest, offerToProposal(offer));
+    const check = checkSlot(toSlotCheckRequest(goldenRequest, offerToProposal(offer)));
     expect(check.valid).toBe(true);
     expect(check.reasons).toEqual([]);
 

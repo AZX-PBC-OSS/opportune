@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Engine::check_slot` confirms a proposed booking against the same rules and calendars, `Engine::validate` reports structural errors and warnings, and `Engine::required_ranges` computes which calendar and occurrence spans to fetch. The engine reads time zone data from the bundled database (`bundled-tzdb`, enabled by default) or from a caller-specified `TZif` directory — never from the host OS. See [`docs/api.md`](docs/api.md) for the full reference.
+`Engine::check_slot` confirms one `SlotCheckRequest`, carrying a `SlotCheckGoal` and its embedded proposal, against the same rules and calendars. Build one directly or project a search with `Request::to_slot_check(proposal)`. `Engine::validate` reports structural errors and warnings, and `Engine::required_ranges` computes which calendar and occurrence spans to fetch. The engine reads time zone data from the bundled database (`bundled-tzdb`, enabled by default) or from a caller-specified `TZif` directory — never from the host OS. See [`docs/api.md`](docs/api.md) for the full reference.
 
 ## Python
 

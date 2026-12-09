@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::error::{Diagnostic, Diagnostics};
-use crate::eval::{FixedMinutes, Settings, WindowContext, padded_range, resolve_lead_bound};
+use crate::eval::{FixedMinutes, SearchSettings, WindowContext, padded_range, resolve_lead_bound};
 use crate::intervals::{IntervalSet, Span as MinuteSpan};
 use crate::model::{
-    Block, Cap, CapPer, Part, ParticipantKind, Request, Rule, RuleKind, Span, Term,
+    Block, Cap, CapPer, EvalInput, Part, ParticipantKind, Request, Rule, RuleKind, Span, Term,
 };
 use crate::occupancy;
 use crate::rules::{Applicable, named_tags};
@@ -21,18 +21,22 @@ use crate::time::{
 
 /// Appends `no_candidate_in_window` warnings for a valid search directly from
 /// the `allowed` sets already built by `eval::search_settings_resolved`.
-pub(crate) fn append_window_warnings(settings: &Settings<'_>, warnings: &mut Vec<Diagnostic>) {
+pub(crate) fn append_window_warnings(
+    settings: &SearchSettings<'_>,
+    warnings: &mut Vec<Diagnostic>,
+) {
     if settings.candidates.is_empty() {
         return;
     }
-    for participant in &settings.participants {
+    for participant in &settings.core.participants {
         let Some(allowed) = &participant.allowed else {
             continue;
         };
         let mut any_span = false;
         let mut inside = false;
         for &start in &settings.candidates {
-            let Some(minutes) = occupied_span(settings.part, &participant.participant.id, start)
+            let Some(minutes) =
+                occupied_span(settings.core.part, &participant.participant.id, start)
             else {
                 continue;
             };
@@ -101,13 +105,13 @@ pub(super) fn warn_windows_within_limit<'a>(
 
 /// Warns about selectors and `when` clauses that can never match.
 pub(super) fn check_rule_reachability(
-    request: &Request,
+    input: EvalInput<'_>,
     part_tags: &[Tag],
     diagnostics: &mut Diagnostics,
 ) {
     let mut reported = BTreeSet::new();
     let mut present = BTreeSet::new();
-    for (position, rule) in request.rules.iter().enumerate() {
+    for (position, rule) in input.rules.iter().enumerate() {
         if !rule.when.matches_item(part_tags) {
             diagnostics.warnings.push(
                 Diagnostic::new(
@@ -143,7 +147,7 @@ pub(super) fn check_rule_reachability(
             named_tags(&rule.who)
                 .into_iter()
                 .map(|tag| (tag, format!("/rules/{position}/who"))),
-            request,
+            input,
             &mut reported,
             &mut present,
             diagnostics,
@@ -152,8 +156,7 @@ pub(super) fn check_rule_reachability(
     // A requirement's selector names participant tags too, and it does so
     // whether or not the request carries a rule: a `not` over a mistyped tag
     // matches every host without saying so.
-    let requirement_tags: Vec<(&Tag, String)> = request
-        .goal
+    let requirement_tags: Vec<(&Tag, String)> = input
         .parts
         .iter()
         .enumerate()
@@ -178,7 +181,7 @@ pub(super) fn check_rule_reachability(
         .collect();
     warn_about_absent_tags(
         requirement_tags,
-        request,
+        input,
         &mut reported,
         &mut present,
         diagnostics,
@@ -200,11 +203,11 @@ pub(super) fn check_rule_reachability(
 /// the request actually carries is reported, so a request naming only people is
 /// never warned about and needs no `kind` clause to stay quiet.
 pub(super) fn warn_about_ignored_resource_holds(
-    request: &Request,
+    input: EvalInput<'_>,
     part_tags: &[Tag],
     diagnostics: &mut Diagnostics,
 ) {
-    for (position, rule) in request.rules.iter().enumerate() {
+    for (position, rule) in input.rules.iter().enumerate() {
         let RuleKind::StatusPolicy(policy) = &rule.kind else {
             continue;
         };
@@ -216,7 +219,7 @@ pub(super) fn warn_about_ignored_resource_holds(
         {
             continue;
         }
-        let mut selected = request
+        let mut selected = input
             .participants
             .iter()
             .filter(|participant| participant.kind == ParticipantKind::Resource)
@@ -258,11 +261,11 @@ pub(super) fn warn_about_ignored_resource_holds(
 /// once, the first time a pooled cap selects them, so a participant no pooled cap
 /// names is never scanned and nothing is retained for them.
 pub(super) fn warn_about_keyless_blocks(
-    request: &Request,
+    input: EvalInput<'_>,
     part_tags: &[Tag],
     diagnostics: &mut Diagnostics,
 ) {
-    let pooled: Vec<(&Rule, &Cap)> = request
+    let pooled: Vec<(&Rule, &Cap)> = input
         .rules
         .iter()
         .filter_map(|rule| match &rule.kind {
@@ -279,9 +282,9 @@ pub(super) fn warn_about_keyless_blocks(
     if pooled.is_empty() {
         return;
     }
-    let mut keyless: Vec<Option<Vec<&Block>>> = vec![None; request.participants.len()];
+    let mut keyless: Vec<Option<Vec<&Block>>> = vec![None; input.participants.len()];
     for (rule, cap) in pooled {
-        for (index, participant) in request.participants.iter().enumerate() {
+        for (index, participant) in input.participants.iter().enumerate() {
             if !rule.who.matches_participant(participant.context()) {
                 continue;
             }
@@ -321,7 +324,7 @@ pub(super) fn warn_about_keyless_blocks(
 /// naming it match nobody — or, under `not`, everybody.
 fn warn_about_absent_tags<'a>(
     tags: impl IntoIterator<Item = (&'a Tag, String)>,
-    request: &Request,
+    input: EvalInput<'_>,
     reported: &mut BTreeSet<&'a str>,
     present: &mut BTreeSet<&'a str>,
     diagnostics: &mut Diagnostics,
@@ -333,7 +336,7 @@ fn warn_about_absent_tags<'a>(
         if reported.contains(name) || present.contains(name) {
             continue;
         }
-        let carried = request.participants.iter().any(|participant| {
+        let carried = input.participants.iter().any(|participant| {
             participant
                 .tags
                 .iter()
@@ -512,7 +515,7 @@ fn occupied_minute_span(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn warn_if_horizon_ends_first(
     calendars: &BTreeMap<String, WorkingCalendar>,
-    request: &Request,
+    input: EvalInput<'_>,
     applicable: &Applicable<'_>,
     participant: &str,
     event: &Zone,
@@ -523,7 +526,7 @@ pub(super) fn warn_if_horizon_ends_first(
     if applicable.lead_max.is_empty() {
         return;
     }
-    let travel_before = request.goal.parts.first().map_or(0, |part| {
+    let travel_before = input.parts.first().map_or(0, |part| {
         part.travel.for_participant(participant).0.minutes()
     });
     // The earliest start a booking can take. Past the last supported instant no
@@ -531,7 +534,7 @@ pub(super) fn warn_if_horizon_ends_first(
     // being dropped: a finite maximum that ends earlier still explains why the
     // search cannot return an offer.
     let earliest = Instant::from_minutes(
-        request
+        input
             .now
             .minutes()
             .saturating_add(applicable.lead_min.minutes())
@@ -543,8 +546,7 @@ pub(super) fn warn_if_horizon_ends_first(
         let bound = if let Some(bound) = bounds.get(&lead.position) {
             bound.clone()
         } else {
-            let Ok(bound) =
-                resolve_lead_bound(request.now, calendars, lead.max, event, horizon_end)
+            let Ok(bound) = resolve_lead_bound(input.now, calendars, lead.max, event, horizon_end)
             else {
                 continue;
             };

@@ -111,8 +111,9 @@ fn assert_scenario(scenario: &MultiScenario) {
         }
         let check = engine
             .check_slot(
-                &scenario.request,
-                &proposal(event.start, event.assignment.clone()),
+                &scenario
+                    .request
+                    .to_slot_check(proposal(event.start, event.assignment.clone())),
             )
             .unwrap();
         assert!(
@@ -129,8 +130,9 @@ fn assert_scenario(scenario: &MultiScenario) {
     for (start, expected) in &scenario.excluded {
         let check = engine
             .check_slot(
-                &scenario.request,
-                &proposal(*start, scenario.check_assignment.clone()),
+                &scenario
+                    .request
+                    .to_slot_check(proposal(*start, scenario.check_assignment.clone())),
             )
             .unwrap();
         assert!(

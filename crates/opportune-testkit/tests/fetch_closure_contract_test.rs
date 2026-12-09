@@ -385,10 +385,11 @@ type SlotAnswer = (bool, Vec<Reason>, Vec<OfferFlag>, Vec<ReserveSpan>);
 
 fn slot_answer(request: &Request, start: Instant) -> SlotAnswer {
     let check = engine()
-        .check_slot(
-            request,
-            &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            start,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("the request and proposal are valid");
     (check.valid, check.reasons, check.flags, check.reserve)
 }
@@ -678,10 +679,11 @@ fn the_block_heavy_full_domain_fallback_is_evaluable_with_raised_limits() {
          offer it"
     );
     let check = raised
-        .check_slot(
-            &request,
-            &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            start,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("the block-heavy fallback confirms a proposal");
     assert!(
         check.valid,
@@ -735,10 +737,11 @@ fn the_occurrence_heavy_full_domain_fallback_is_evaluable_with_raised_limits() {
          cap, not read the occurrence list as empty"
     );
     let check = raised
-        .check_slot(
-            &request,
-            &Proposal::single("main", start, vec![vec!["ana".to_owned()]]),
-        )
+        .check_slot(&request.to_slot_check(Proposal::single(
+            "main",
+            start,
+            vec![vec!["ana".to_owned()]],
+        )))
         .expect("the occurrence-heavy fallback confirms a proposal");
     assert!(
         !check.valid

@@ -61,7 +61,7 @@ pub use participant::{
 pub use request::{
     AtLeastTerm, PersonTerm, WireExplain, WireGoal, WireGrid, WireLimits, WirePart,
     WireParticipantTravel, WireProposal, WireProposalEvent, WireRangesQuery, WireRequest,
-    WireRequirement, WireTerm, WireTravel,
+    WireRequirement, WireSlotCheckGoal, WireSlotCheckRequest, WireTerm, WireTravel,
 };
 pub use response::{
     WireDateCount, WireDiagnostic, WireDiagnostics, WireExcluded, WireMeta, WireOffer,

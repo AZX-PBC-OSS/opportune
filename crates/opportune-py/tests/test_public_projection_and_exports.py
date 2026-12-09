@@ -29,6 +29,7 @@ from opportune import (
     public_slot_check,
     required_ranges_json,
     single_goal,
+    to_slot_check_request,
     validate_json,
 )
 from opportune.adapters import google, graph
@@ -70,14 +71,15 @@ def test_the_sugar_module_is_reachable_from_the_package() -> None:
 
     Pyright strict accepts `opportune.sugar.person(…)` only when the package declares
     the module, so the export is what makes the sugar helpers reachable under the same
-    name a runtime import finds, and what `from opportune import *` carries.
+    name a runtime import finds, and what `from opportune import *` carries. The names
+    are read off the sugar module's own declaration rather than listed here, so a
+    helper it gains is covered the moment the codegen-free module exports it.
     """
     assert "sugar" in opportune.__all__
     assert opportune.sugar.person("ana") == person("ana")
-    assert opportune.sugar.single_goal is single_goal
-    for name in ("offer_event_date", "offer_display_date"):
-        assert name in opportune.__all__
-        assert getattr(opportune.sugar, name) is getattr(opportune, name)
+    for name in opportune.sugar.__all__:
+        assert name in opportune.__all__, f"`opportune` does not re-export sugar's `{name}`"
+        assert getattr(opportune, name) is getattr(opportune.sugar, name), name
 
 
 def test_the_adapters_marker_constants_are_reachable_from_the_package() -> None:
@@ -106,7 +108,9 @@ def test_top_level_json_free_functions_match_engine_methods() -> None:
     proposal = offer_to_proposal(engine.find_availability(request).offers[0])
 
     assert find_availability_json(request) == engine.find_availability_json(request)
-    assert check_slot_json(request, proposal) == engine.check_slot_json(request, proposal)
+    assert check_slot_json(to_slot_check_request(request, proposal)) == engine.check_slot_json(
+        to_slot_check_request(request, proposal)
+    )
     assert validate_json(request) == engine.validate_json(request)
     assert required_ranges_json(request) == engine.required_ranges_json(request)
 
@@ -174,8 +178,10 @@ def test_the_public_projection_is_reachable_and_typed_by_the_package() -> None:
     }, "the full answer an operator route serves is untouched"
 
     check = engine.check_slot(
-        request,
-        {"events": [{"part": "main", "start": "2027-06-14T09:00Z", "assignment": [["ana"]]}]},
+        to_slot_check_request(
+            request,
+            {"events": [{"part": "main", "start": "2027-06-14T09:00Z", "assignment": [["ana"]]}]},
+        )
     )
     verdict = public_slot_check(check)
     assert isinstance(verdict, PublicSlotCheck)
@@ -233,8 +239,10 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
         ]
 
     check = engine.check_slot(
-        request,
-        {"events": [{"part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]]}]},
+        to_slot_check_request(
+            request,
+            {"events": [{"part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]]}]},
+        )
     )
     verdict = public_slot_check(check)
 
@@ -285,7 +293,7 @@ def test_public_projection_accepts_mappings_and_rejects_malformed_inputs() -> No
     response_doc = response.model_dump(by_alias=True, exclude_none=True)
     assert public_response(response_doc) == public_response(response)
 
-    check = check_slot(request, offer_to_proposal(response.offers[0]))
+    check = check_slot(to_slot_check_request(request, offer_to_proposal(response.offers[0])))
     check_doc = check.model_dump(by_alias=True, exclude_none=True)
     assert public_slot_check(check_doc) == public_slot_check(check)
 
@@ -362,7 +370,7 @@ def _stored_projection_documents() -> tuple[dict[str, object], dict[str, object]
         participants=[Participant(id="ana", zone="UTC", calendar=[])],
     )
     response = find_availability(request)
-    check = check_slot(request, offer_to_proposal(response.offers[0]))
+    check = check_slot(to_slot_check_request(request, offer_to_proposal(response.offers[0])))
     return (
         response.model_dump(by_alias=True, exclude_none=True),
         check.model_dump(by_alias=True, exclude_none=True),

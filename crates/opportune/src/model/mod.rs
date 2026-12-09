@@ -31,11 +31,14 @@
 //! assert_eq!(request.goal.parts[0].id, "main");
 //! ```
 
+mod eval_input;
 mod goal;
 mod output;
 mod participant;
 mod rule;
+mod slot_check;
 
+pub(crate) use eval_input::EvalInput;
 pub use goal::{Goal, Part, ParticipantTravel, Requirement, Term, Travel, ZonePeriod};
 pub use output::{
     DateCount, Meta, Offer, OfferEvent, OfferFlag, ReserveKind, ReserveSpan, Response,
@@ -46,6 +49,7 @@ pub use rule::{
     Cap, CapMeasure, CapPer, CapPeriod, Clearance, LeadTime, LeadTimeMax, Rest, Rule, RuleKind,
     StatusEffect, StatusPolicy, StatusPolicyEntry,
 };
+pub use slot_check::{SlotCheckGoal, SlotCheckRequest};
 // The tag vocabulary's three types a model value names: `Participant.role`, and
 // `Rule.who`, `Term::AtLeast.of` and `StatusPolicyEntry.tags`. They travel with
 // the domain types so a caller can name every field type of every value here
@@ -361,6 +365,20 @@ impl Request {
     pub fn weight(&self, participant: &str) -> i32 {
         self.weights.get(participant).copied().unwrap_or(0)
     }
+
+    /// The fields confirmation and evaluation share, borrowed from this request.
+    pub(crate) fn eval_input(&self) -> EvalInput<'_> {
+        EvalInput {
+            now: self.now,
+            parts: &self.goal.parts,
+            zone: &self.goal.zone,
+            participants: &self.participants,
+            rules: &self.rules,
+            occurrences: &self.occurrences,
+            exclude_event_keys: &self.exclude_event_keys,
+            calendars: &self.calendars,
+        }
+    }
 }
 
 /// How much exclusion detail a search returns.
@@ -531,7 +549,8 @@ impl RangesQuery {
 /// # Edge case: confirming a start outside the search window
 ///
 /// The hulls are planned from `Goal::search_window` and cover only instants inside
-/// it, but `check_slot` ignores that window. A reschedule, drag-and-drop or "book
+/// it, but a confirmation carries no window of its own: a `SlotCheckRequest`
+/// has no search fields. A reschedule, drag-and-drop or "book
 /// this instead" flow may confirm a start outside it: plan a second `RangesQuery`
 /// whose `goal.search_window` contains that start, then repeat the initial fetch
 /// and event-key closure above. The search's hulls do not travel with the

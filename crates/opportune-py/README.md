@@ -50,6 +50,8 @@ print(opportune.offer_start(response.offers[0]), opportune.offer_end(response.of
 
 For web services, build one `opportune.Engine()` at startup (for example, in a FastAPI `lifespan` handler) and call `await engine.find_availability_async(request)`. Every `*_async` entry point takes an optional keyword-only `executor=`; pass a dedicated bounded `concurrent.futures.ThreadPoolExecutor` to keep CPU-bound searches off the event loop's shared default pool. `engine.find_availability_json_async(request)` returns the engine's own document text; the module-level `opportune.find_availability`, `check_slot`, `validate`, `required_ranges` and their `*_json`, `*_async` and `*_json_async` forms answer from one shared engine.
 
+Confirmation takes one `SlotCheckRequest`, carrying a `SlotCheckGoal` and its embedded proposal. Build the goal with `single_slot_goal`, or project a search request and proposal with `to_slot_check_request`; the same one-body contract applies to `check_slot` and its JSON and async forms, including FastAPI routes.
+
 ## Documentation
 
 - [Python API reference](https://azx-pbc-oss.github.io/opportune/api/#python)

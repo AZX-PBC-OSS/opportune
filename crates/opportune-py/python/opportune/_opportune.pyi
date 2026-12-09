@@ -90,13 +90,19 @@ class _Engine:
             is invalid. The findings land in ``errors``.
         """
 
-    def check_slot_json(self, request_json: str, proposal_json: str) -> str:
+    def check_slot_json(self, request_json: str) -> str:
         """Judge one proposed booking, as a JSON slot check.
 
-        :raises OpportuneError: when either document is rejected. A proposal that
-            does not fit the request — an unknown part, the wrong number of terms
-            or hosts, a duplicate host — names the proposal field at fault in
-            ``path``, such as ``/events/0/assignment``.
+        ``request_json`` is one confirmation document: the goal, the proposal and
+        the participants, rules, occurrences, excluded event keys and calendars
+        the check reads. A search request is not one, because it also carries the
+        search window, grid, candidate starts and display zone that confirmation
+        never reads.
+
+        :raises OpportuneError: when the document is rejected. A proposal that does
+            not fit it (an unknown part, the wrong number of terms or hosts, a
+            duplicate host) names the proposal field at fault in ``path``, such as
+            ``/proposal/events/0/assignment``.
         """
 
     def validate_json(self, request_json: str) -> str:

@@ -52,7 +52,6 @@ from opportune._models import (
     GraphWorkingHoursOutcome,
     Limits,
     MatchAll,
-    Proposal,
     RangesQuery,
     Request,
     RequiredRanges,
@@ -60,13 +59,13 @@ from opportune._models import (
     Rule,
     Selector,
     SlotCheck,
+    SlotCheckRequest,
 )
 from opportune.errors import (
     INVALID_LIMITS,
     INVALID_REQUEST,
-    OpportuneError,
+    as_model,
     configuration_rejection,
-    error_envelope_from_validation_error,
     rejected_argument,
     rejection,
     translating,
@@ -116,8 +115,8 @@ def _json(value: BaseModel, code: str = "invalid_json") -> str:
     unexpected nested mapping key is coerced to text, silently changing the
     document the wire layer reads.
 
-    ``code`` classifies that rejection, for the same reason :func:`_as_model` takes
-    one: a document a caller sent is ``invalid_json``, which an application answers
+    ``code`` classifies that rejection, for the same reason :func:`~opportune.errors.as_model`
+    takes one: a document a caller sent is ``invalid_json``, which an application answers
     ``422``, while the limits an engine is built from are the deployment's own
     configuration and are answered as a server failure.
     """
@@ -265,50 +264,6 @@ def _directory(tzdb_dir: str | os.PathLike[str] | None) -> str | None:
     return _text(spelled, "the time zone directory")
 
 
-def _as_model[Model: BaseModel](value: object, model: type[Model], what: str, code: str) -> Model:
-    """`value` as `model`: the model itself, or the mapping a caller holds it as.
-
-    A document that arrived as a queue message, a fixture file or a database
-    column is a mapping a caller should not have to rebuild by hand, and a value
-    that is neither the model nor a mapping is answered with the package's
-    rejection rather than with the serialiser's ``AttributeError`` on the next line.
-
-    ``code`` is what the rejection is classified as, because the documents this
-    package reads for a caller have opposite owners: a request, proposal or query a
-    route forwards is the caller's document — ``invalid_request``, which an
-    application answers ``422`` with the findings naming each field to change —
-    while the limits an engine is built from are the deployment's own configuration.
-
-    :raises OpportuneError: with code ``code`` when the mapping is not a `model` and
-        when the value is neither. A refused document carries the findings
-        :func:`~opportune.error_envelope_from_validation_error` makes from a
-        validation failure, each with the pointer of the field it is about.
-    """
-    if isinstance(value, model):
-        return value
-    if not isinstance(value, Mapping):
-        raise rejection(
-            code,
-            f"{what} is neither a {model.__name__} nor a mapping: {type(value).__name__}",
-        )
-    document = cast("Mapping[str, object]", value)
-    try:
-        return model.model_validate(document)
-    except ValidationError as cause:
-        findings = error_envelope_from_validation_error(cause, document=document).errors
-        first = findings[0]
-        # The sentence names the pointer the findings carry, not Pydantic's own
-        # location: that one still holds the tag a union added to say which arm it
-        # picked, so it names a key the caller never wrote.
-        where = first.path or "the document"
-        raise OpportuneError(
-            code,
-            f"{what} is not a {model.__name__} (`{where}`: {first.message})",
-            path=None,
-            errors=findings,
-        ) from cause
-
-
 _REQUEST_ONLY_SPELLINGS: frozenset[str] = frozenset(
     spelling
     for name, field in Request.model_fields.items()
@@ -352,8 +307,8 @@ def _query(value: object) -> RangesQuery:
         )
     document = dict(cast("Mapping[str, object]", value))
     if _REQUEST_ONLY_SPELLINGS.isdisjoint(document):
-        return _as_model(document, RangesQuery, "the ranges query", INVALID_REQUEST)
-    return _query_of_request(_as_model(document, Request, "the request", INVALID_REQUEST))
+        return as_model(document, RangesQuery, "the ranges query", INVALID_REQUEST)
+    return _query_of_request(as_model(document, Request, "the request", INVALID_REQUEST))
 
 
 def _query_of_request(request: Request) -> RangesQuery:
@@ -463,7 +418,7 @@ class Engine:
         limits_json = (
             None
             if limits is None
-            else _json(_as_model(limits, Limits, "the limits", INVALID_LIMITS), INVALID_LIMITS)
+            else _json(as_model(limits, Limits, "the limits", INVALID_LIMITS), INVALID_LIMITS)
         )
         version = (
             None if tzdb_version is None else _text(tzdb_version, "the time zone database version")
@@ -527,7 +482,7 @@ class Engine:
         """
         with translating():
             return self._inner.find_availability_json(
-                _json(_as_model(request, Request, "the request", INVALID_REQUEST))
+                _json(as_model(request, Request, "the request", INVALID_REQUEST))
             )
 
     async def find_availability_json_async(
@@ -539,55 +494,48 @@ class Engine:
         """The same text as :meth:`find_availability_json`, awaited off the event loop."""
         return await _off_loop(self.find_availability_json, request, executor=executor)
 
-    def check_slot(
-        self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
-    ) -> SlotCheck:
-        """Judge one proposed booking against the same request.
+    def check_slot(self, request: SlotCheckRequest | Mapping[str, object]) -> SlotCheck:
+        """Judge one proposed booking against the same rules and calendars.
 
-        :raises OpportuneError: when either document is rejected. A proposal that
-            does not fit the request — an unknown part, the wrong number of terms
-            or hosts — names the proposal field at fault in ``.path``.
+        ``request`` is one confirmation: the goal, the proposal and the participants,
+        rules, occurrences, excluded event keys and calendars the check reads. A
+        search request is not one, so project it with
+        :func:`~opportune.to_slot_check_request` first.
+
+        :raises OpportuneError: when the document is rejected. A proposal that does
+            not fit it (an unknown part, the wrong number of terms or hosts) names the
+            proposal field at fault in ``.path``, such as
+            ``/proposal/events/0/assignment``.
         """
-        return _answer(
-            self.check_slot_json(request, proposal), SlotCheck.model_validate_json, "slot check"
-        )
+        return _answer(self.check_slot_json(request), SlotCheck.model_validate_json, "slot check")
 
     async def check_slot_async(
         self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
+        request: SlotCheckRequest | Mapping[str, object],
         *,
         executor: Executor | None = None,
     ) -> SlotCheck:
         """The same judgement as :meth:`check_slot`, awaited off the event loop."""
-        return await _off_loop(self.check_slot, request, proposal, executor=executor)
+        return await _off_loop(self.check_slot, request, executor=executor)
 
-    def check_slot_json(
-        self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
-    ) -> str:
+    def check_slot_json(self, request: SlotCheckRequest | Mapping[str, object]) -> str:
         """The same judgement as :meth:`check_slot`, as its JSON text.
 
-        :raises OpportuneError: when either document is rejected.
+        :raises OpportuneError: when the document is rejected.
         """
         with translating():
             return self._inner.check_slot_json(
-                _json(_as_model(request, Request, "the request", INVALID_REQUEST)),
-                _json(_as_model(proposal, Proposal, "the proposal", INVALID_REQUEST)),
+                _json(as_model(request, SlotCheckRequest, "the confirmation", INVALID_REQUEST))
             )
 
     async def check_slot_json_async(
         self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
+        request: SlotCheckRequest | Mapping[str, object],
         *,
         executor: Executor | None = None,
     ) -> str:
         """The same text as :meth:`check_slot_json`, awaited off the event loop."""
-        return await _off_loop(self.check_slot_json, request, proposal, executor=executor)
+        return await _off_loop(self.check_slot_json, request, executor=executor)
 
     def validate(self, request: Request | Mapping[str, object]) -> Diagnostics:
         """The request's static errors and warnings.
@@ -609,7 +557,7 @@ class Engine:
         """
         with translating():
             return self._inner.validate_json(
-                _json(_as_model(request, Request, "the request", INVALID_REQUEST))
+                _json(as_model(request, Request, "the request", INVALID_REQUEST))
             )
 
     async def validate_json_async(
@@ -933,38 +881,32 @@ async def find_availability_json_async(
     return await default_engine().find_availability_json_async(request, executor=executor)
 
 
-def check_slot(
-    request: Request | Mapping[str, object], proposal: Proposal | Mapping[str, object]
-) -> SlotCheck:
-    """Judge one proposed booking against the request, from the shared engine."""
-    return default_engine().check_slot(request, proposal)
+def check_slot(request: SlotCheckRequest | Mapping[str, object]) -> SlotCheck:
+    """Judge one proposed booking against the confirmation, from the shared engine."""
+    return default_engine().check_slot(request)
 
 
 async def check_slot_async(
-    request: Request | Mapping[str, object],
-    proposal: Proposal | Mapping[str, object],
+    request: SlotCheckRequest | Mapping[str, object],
     *,
     executor: Executor | None = None,
 ) -> SlotCheck:
     """The same judgement as :func:`check_slot`, awaited off the event loop."""
-    return await default_engine().check_slot_async(request, proposal, executor=executor)
+    return await default_engine().check_slot_async(request, executor=executor)
 
 
-def check_slot_json(
-    request: Request | Mapping[str, object], proposal: Proposal | Mapping[str, object]
-) -> str:
+def check_slot_json(request: SlotCheckRequest | Mapping[str, object]) -> str:
     """The same judgement as :func:`check_slot`, as its JSON text."""
-    return default_engine().check_slot_json(request, proposal)
+    return default_engine().check_slot_json(request)
 
 
 async def check_slot_json_async(
-    request: Request | Mapping[str, object],
-    proposal: Proposal | Mapping[str, object],
+    request: SlotCheckRequest | Mapping[str, object],
     *,
     executor: Executor | None = None,
 ) -> str:
     """The same text as :func:`check_slot_json`, awaited off the event loop."""
-    return await default_engine().check_slot_json_async(request, proposal, executor=executor)
+    return await default_engine().check_slot_json_async(request, executor=executor)
 
 
 def validate(request: Request | Mapping[str, object]) -> Diagnostics:

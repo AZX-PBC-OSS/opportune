@@ -6,7 +6,7 @@ from typing import Any, cast
 
 from fastapi.testclient import TestClient
 
-from tests.fastapi_helpers import EXPLAINED, REQUEST, create_app, findings
+from tests.fastapi_helpers import EXPLAINED, REQUEST, confirmation, create_app, findings
 
 PUBLIC_EXPLAINED: dict[str, Any] = {**EXPLAINED, "explain": {"limit": 1000}}
 """The explained request asking for every exclusion the engine will report.
@@ -218,10 +218,8 @@ def test_a_public_confirmation_serves_the_verdict_without_why_it_failed() -> Non
     proposal = {"events": [{"part": "main", "start": "2027-03-09T16:00Z", "assignment": [["ana"]]}]}
     app = create_app()
     with TestClient(app) as client:
-        public = client.post(
-            "/check-slot/public", json={"request": EXPLAINED, "proposal": proposal}
-        )
-        operator = client.post("/check-slot", json={"request": EXPLAINED, "proposal": proposal})
+        public = client.post("/check-slot/public", json=confirmation(EXPLAINED, proposal))
+        operator = client.post("/check-slot", json=confirmation(EXPLAINED, proposal))
 
     assert public.status_code == 200, public.text
     assert operator.status_code == 200, operator.text

@@ -142,8 +142,8 @@ pub use model::{
     DateCount, Explain, Goal, LeadTime, LeadTimeMax, Meta, Occurrence, Offer, OfferEvent,
     OfferFlag, Part, Participant, ParticipantKind, ParticipantTravel, Proposal, ProposalEvent,
     RangesQuery, Request, RequiredRanges, Requirement, ReserveKind, ReserveSpan, Response, Rest,
-    Rule, RuleKind, SCHEMA_VERSION, SlotCheck, Span, StatusEffect, StatusPolicy, StatusPolicyEntry,
-    Term, Travel, ZonePeriod,
+    Rule, RuleKind, SCHEMA_VERSION, SlotCheck, SlotCheckGoal, SlotCheckRequest, Span, StatusEffect,
+    StatusPolicy, StatusPolicyEntry, Term, Travel, ZonePeriod,
 };
 pub use reasons::{Excluded, Reason, ReasonCode, ReasonParams};
 

@@ -1,11 +1,12 @@
-//! Conversions for search requests, goals, proposals, ranges queries and limits.
+//! Conversions for search and confirmation requests, goals, proposals, ranges
+//! queries and limits.
 
 use std::collections::BTreeMap;
 
 use opportune::Limits;
 use opportune::model::{
     Explain, Goal, Part, ParticipantTravel, Proposal, ProposalEvent, RangesQuery, Request,
-    Requirement, Term, Travel,
+    Requirement, SlotCheckGoal, SlotCheckRequest, Term, Travel,
 };
 use opportune::time::{Grid, GridZone, Instant, TimeOfDay};
 
@@ -17,7 +18,7 @@ use crate::wire::{
     AtLeastTerm, PersonTerm, WireCalendarSpec, WireExplain, WireGoal, WireGrid, WireLimits,
     WireOccurrence, WirePart, WireParticipant, WireParticipantTravel, WireProposal,
     WireProposalEvent, WireRangesQuery, WireRequest, WireRequirement, WireRule, WireSelector,
-    WireSpan, WireTerm, WireTravel,
+    WireSlotCheckGoal, WireSlotCheckRequest, WireSpan, WireTerm, WireTravel,
 };
 
 use super::participant::{calendars, occurrences, participants};
@@ -58,13 +59,7 @@ pub(crate) fn goal(wire: &WireGoal, path: &str) -> Result<Goal, JsonError> {
         InstantRounding::Exact,
         &join_pointer(path, "search_window"),
     )?;
-    let parts = wire
-        .parts
-        .iter()
-        .enumerate()
-        .map(|(index, part)| part_of(part, &join_index(&join_pointer(path, "parts"), index)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut goal = Goal::new(event_zone, search_window, parts);
+    let mut goal = Goal::new(event_zone, search_window, parts(&wire.parts, path)?);
     goal.grid = wire
         .grid
         .as_ref()
@@ -92,6 +87,26 @@ pub(crate) fn goal(wire: &WireGoal, path: &str) -> Result<Goal, JsonError> {
         goal.display_zone = zone(display_zone, &join_pointer(path, "display_zone"))?;
     }
     Ok(goal)
+}
+
+/// The confirmation goal a wire document describes.
+pub(crate) fn slot_check_goal(
+    wire: &WireSlotCheckGoal,
+    path: &str,
+) -> Result<SlotCheckGoal, JsonError> {
+    Ok(SlotCheckGoal::new(
+        zone(&wire.zone, &join_pointer(path, "zone"))?,
+        parts(&wire.parts, path)?,
+    ))
+}
+
+/// The parts a goal describes.
+fn parts(wire: &[WirePart], path: &str) -> Result<Vec<Part>, JsonError> {
+    let parts_path = join_pointer(path, "parts");
+    wire.iter()
+        .enumerate()
+        .map(|(index, part)| part_of(part, &join_index(&parts_path, index)))
+        .collect()
 }
 
 /// The goal part a wire document describes.
@@ -180,12 +195,17 @@ fn grid_of(wire: &WireGrid, path: &str) -> Result<Grid, JsonError> {
 }
 
 /// The booking a wire proposal describes.
-pub(crate) fn proposal(wire: &WireProposal) -> Result<Proposal, JsonError> {
+///
+/// `root_path` is the pointer of the proposal object itself: empty for a document
+/// that is the proposal, and `/proposal` when it is a field of a confirmation, so
+/// every rejection names the field in the document the caller actually sent.
+pub(crate) fn proposal(wire: &WireProposal, root_path: &str) -> Result<Proposal, JsonError> {
+    let events_path = join_pointer(root_path, "events");
     let events = wire
         .events
         .iter()
         .enumerate()
-        .map(|(index, event)| proposal_event(event, &join_index("/events", index)))
+        .map(|(index, event)| proposal_event(event, &join_index(&events_path, index)))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Proposal { events })
 }
@@ -201,6 +221,25 @@ fn proposal_event(wire: &WireProposalEvent, path: &str) -> Result<ProposalEvent,
         )?,
         assignment: wire.assignment.clone(),
     })
+}
+
+/// The confirmation request a wire document describes.
+pub(crate) fn slot_check_request(
+    wire: &WireSlotCheckRequest,
+) -> Result<SlotCheckRequest, JsonError> {
+    let mut request = SlotCheckRequest::new(
+        parse_instant(&wire.now, InstantRounding::Ceil, "/now")?,
+        slot_check_goal(&wire.goal, "/goal")?,
+        proposal(&wire.proposal, "/proposal")?,
+    );
+    request.participants = participants(&wire.participants, "/participants")?;
+    request.rules = rules(&wire.rules, "/rules")?;
+    request.occurrences = occurrences(&wire.occurrences, "/occurrences")?;
+    request
+        .exclude_event_keys
+        .clone_from(&wire.exclude_event_keys);
+    request.calendars = calendars(&wire.calendars, "/calendars")?;
+    Ok(request)
 }
 
 /// The query a wire document describes.
@@ -306,7 +345,7 @@ impl TryFrom<&WireProposal> for Proposal {
     type Error = JsonError;
 
     fn try_from(wire: &WireProposal) -> Result<Self, Self::Error> {
-        proposal(wire)
+        proposal(wire, "")
     }
 }
 
@@ -314,6 +353,38 @@ impl TryFrom<WireProposal> for Proposal {
     type Error = JsonError;
 
     fn try_from(wire: WireProposal) -> Result<Self, Self::Error> {
+        Self::try_from(&wire)
+    }
+}
+
+impl TryFrom<&WireSlotCheckRequest> for SlotCheckRequest {
+    type Error = JsonError;
+
+    fn try_from(wire: &WireSlotCheckRequest) -> Result<Self, Self::Error> {
+        slot_check_request(wire)
+    }
+}
+
+impl TryFrom<WireSlotCheckRequest> for SlotCheckRequest {
+    type Error = JsonError;
+
+    fn try_from(wire: WireSlotCheckRequest) -> Result<Self, Self::Error> {
+        Self::try_from(&wire)
+    }
+}
+
+impl TryFrom<&WireSlotCheckGoal> for SlotCheckGoal {
+    type Error = JsonError;
+
+    fn try_from(wire: &WireSlotCheckGoal) -> Result<Self, Self::Error> {
+        slot_check_goal(wire, "")
+    }
+}
+
+impl TryFrom<WireSlotCheckGoal> for SlotCheckGoal {
+    type Error = JsonError;
+
+    fn try_from(wire: WireSlotCheckGoal) -> Result<Self, Self::Error> {
         Self::try_from(&wire)
     }
 }
@@ -492,6 +563,42 @@ impl From<&ProposalEvent> for WireProposalEvent {
             part: event.part.clone(),
             start: event.start.to_string(),
             assignment: event.assignment.clone(),
+        }
+    }
+}
+
+impl From<&SlotCheckRequest> for WireSlotCheckRequest {
+    fn from(request: &SlotCheckRequest) -> Self {
+        Self {
+            now: request.now.to_string(),
+            goal: WireSlotCheckGoal::from(&request.goal),
+            proposal: WireProposal::from(&request.proposal),
+            participants: request
+                .participants
+                .iter()
+                .map(WireParticipant::from)
+                .collect(),
+            rules: request.rules.iter().map(WireRule::from).collect(),
+            occurrences: request
+                .occurrences
+                .iter()
+                .map(WireOccurrence::from)
+                .collect(),
+            exclude_event_keys: request.exclude_event_keys.clone(),
+            calendars: request
+                .calendars
+                .iter()
+                .map(|(name, calendar)| (name.clone(), WireCalendarSpec::from(calendar)))
+                .collect(),
+        }
+    }
+}
+
+impl From<&SlotCheckGoal> for WireSlotCheckGoal {
+    fn from(goal: &SlotCheckGoal) -> Self {
+        Self {
+            parts: goal.parts.iter().map(WirePart::from).collect(),
+            zone: goal.zone.to_string(),
         }
     }
 }

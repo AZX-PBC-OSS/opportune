@@ -63,6 +63,7 @@ from opportune import (
     required_ranges_async,
     required_ranges_json_async,
     single_goal,
+    to_slot_check_request,
     upgrade_calendar,
     upgrade_goal,
     upgrade_rule,
@@ -129,6 +130,10 @@ def _request(window: tuple[str, str]) -> Request:
         participants=[Participant(id="ana", zone="UTC", calendar=[])],
         rules=[presets.business_hours("mon-sun", "09:00-17:00")],
     )
+
+
+def _proposal(start: str) -> Proposal:
+    return Proposal(events=[ProposalEvent(part="main", start=start, assignment=[["ana"]])])
 
 
 def test_eight_threads_sharing_one_engine_get_identical_deterministic_answers() -> None:
@@ -343,7 +348,7 @@ def test_the_zone_period_cap_fails_closed_on_every_entry_point() -> None:
     )
     for call in (
         lambda: engine.find_availability(crowded),
-        lambda: engine.check_slot(crowded, Proposal(events=[])),
+        lambda: engine.check_slot(to_slot_check_request(crowded, Proposal(events=[]))),
         lambda: engine.required_ranges(query),
         lambda: engine.required_ranges(crowded),
     ):
@@ -855,9 +860,7 @@ def test_the_async_entry_points_answer_what_the_synchronous_ones_do() -> None:
 def test_the_async_slot_check_and_ranges_answer_what_the_synchronous_ones_do() -> None:
     engine = Engine()
     request = _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z"))
-    proposal = Proposal(
-        events=[ProposalEvent(part="main", start="2027-06-14T09:00Z", assignment=[["ana"]])]
-    )
+    confirmation = to_slot_check_request(request, _proposal("2027-06-14T09:00Z"))
     query = RangesQuery(
         now=request.now,
         goal=request.goal,
@@ -867,8 +870,8 @@ def test_the_async_slot_check_and_ranges_answer_what_the_synchronous_ones_do() -
 
     async def drive() -> tuple[SlotCheck, str, RequiredRanges, str]:
         return (
-            await engine.check_slot_async(request, proposal),
-            await engine.check_slot_json_async(request, proposal),
+            await engine.check_slot_async(confirmation),
+            await engine.check_slot_json_async(confirmation),
             await engine.required_ranges_async(query),
             await engine.required_ranges_json_async(query),
         )
@@ -876,10 +879,10 @@ def test_the_async_slot_check_and_ranges_answer_what_the_synchronous_ones_do() -
     check, check_json, ranges, ranges_json = asyncio.run(drive())
 
     assert check.valid is True
-    assert check.model_dump_json(by_alias=True) == engine.check_slot(
-        request, proposal
-    ).model_dump_json(by_alias=True)
-    assert check_json == engine.check_slot_json(request, proposal)
+    assert check.model_dump_json(by_alias=True) == engine.check_slot(confirmation).model_dump_json(
+        by_alias=True
+    )
+    assert check_json == engine.check_slot_json(confirmation)
     assert ranges.calendar == ("2027-06-13T00:00Z", "2027-06-16T00:00Z")
     assert ranges.model_dump_json(by_alias=True) == engine.required_ranges(query).model_dump_json(
         by_alias=True
@@ -926,9 +929,7 @@ def test_every_async_entry_point_runs_its_synchronous_call_off_the_loop(
     gate = threading.Event()
     entered = threading.Event()
     request = _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z"))
-    proposal = Proposal(
-        events=[ProposalEvent(part="main", start="2027-06-14T09:00Z", assignment=[["ana"]])]
-    )
+    confirmation = to_slot_check_request(request, _proposal("2027-06-14T09:00Z"))
     query = RangesQuery(
         now=request.now,
         goal=request.goal,
@@ -936,7 +937,7 @@ def test_every_async_entry_point_runs_its_synchronous_call_off_the_loop(
         rules=request.rules,
     )
     arguments: tuple[object, ...] = (
-        (request, proposal)
+        (confirmation,)
         if operation.startswith("check_slot")
         else (query,)
         if operation.startswith("required_ranges")
@@ -1128,12 +1129,18 @@ def test_a_value_that_is_not_a_document_is_the_packages_rejection() -> None:
     assert "the request is neither a Request nor a mapping" in raised.value.message
 
     with pytest.raises(OpportuneError) as raised:
+        engine.check_slot("not a confirmation")  # pyright: ignore[reportArgumentType]
+    assert raised.value.code == "invalid_request"
+    assert "the confirmation is neither a SlotCheckRequest nor a mapping" in (raised.value.message)
+
+    # A search request handed over as one document is not a confirmation either:
+    # the fields it carries are not the document this entry point reads.
+    with pytest.raises(OpportuneError) as raised:
         engine.check_slot(
-            _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z")),
-            {"events": [{"part": "main"}]},
+            _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z"))  # pyright: ignore[reportArgumentType]
         )
     assert raised.value.code == "invalid_request"
-    assert "the proposal is not a Proposal" in raised.value.message
+    assert "the confirmation is neither a SlotCheckRequest nor a mapping" in (raised.value.message)
 
 
 def test_a_malformed_mapping_is_the_callers_document_on_every_entry_point() -> None:
@@ -1151,6 +1158,10 @@ def test_a_malformed_mapping_is_the_callers_document_on_every_entry_point() -> N
     engine = Engine()
     request = _request(("2027-06-14T09:00Z", "2027-06-14T11:00Z"))
     malformed: dict[str, Any] = {"now": 5}
+    malformed_proposal = to_slot_check_request(request, _proposal("2027-06-14T09:00Z")).model_dump(
+        by_alias=True, exclude_none=True
+    )
+    malformed_proposal["proposal"] = {"events": [{"part": "main"}]}
 
     for call in (
         lambda: engine.find_availability(malformed),
@@ -1165,10 +1176,10 @@ def test_a_malformed_mapping_is_the_callers_document_on_every_entry_point() -> N
         lambda: engine.required_ranges_json(malformed),
         lambda: asyncio.run(engine.required_ranges_async(malformed)),
         lambda: asyncio.run(engine.required_ranges_json_async(malformed)),
-        lambda: engine.check_slot(malformed, Proposal(events=[])),
-        lambda: engine.check_slot(request, {"events": [{"part": "main"}]}),
-        lambda: asyncio.run(engine.check_slot_async(malformed, Proposal(events=[]))),
-        lambda: asyncio.run(engine.check_slot_json_async(request, {"events": [{"part": "main"}]})),
+        lambda: engine.check_slot(malformed),
+        lambda: engine.check_slot(malformed_proposal),
+        lambda: asyncio.run(engine.check_slot_async(malformed)),
+        lambda: asyncio.run(engine.check_slot_json_async(malformed_proposal)),
         lambda: find_availability(malformed),
         lambda: validate(malformed),
         lambda: required_ranges(malformed),
@@ -1365,11 +1376,11 @@ def test_an_out_of_range_proposal_is_the_packages_rejection_with_its_pointer() -
     )
 
     with pytest.raises(OpportuneError) as raised:
-        engine.check_slot(request, proposal)
+        engine.check_slot(to_slot_check_request(request, proposal))
 
     error = raised.value
     assert error.code == "proposal_out_of_range"
-    assert error.path == "/events/0/start"
+    assert error.path == "/proposal/events/0/start"
     assert "ana" in error.message
 
     searching = with_updates(
@@ -1472,7 +1483,11 @@ def test_an_answer_the_models_cannot_read_is_the_packages_server_failure(
     assert "response" in error.message
 
     for method, operation, arguments in (
-        ("check_slot_json", "check_slot", (request, proposal)),
+        (
+            "check_slot_json",
+            "check_slot",
+            (to_slot_check_request(request, proposal),),
+        ),
         ("validate_json", "validate", (request,)),
         ("required_ranges_json", "required_ranges", (request,)),
     ):
@@ -1579,11 +1594,12 @@ def test_the_module_level_json_async_functions_answer_the_synchronous_text() -> 
         assert name in opportune.__all__, name
         assert hasattr(opportune, name), name
 
+    confirmation = to_slot_check_request(request, proposal)
     assert asyncio.run(find_availability_json_async(request)) == opportune.find_availability_json(
         request
     )
-    assert asyncio.run(opportune.check_slot_json_async(request, proposal)) == (
-        opportune.check_slot_json(request, proposal)
+    assert asyncio.run(opportune.check_slot_json_async(confirmation)) == (
+        opportune.check_slot_json(confirmation)
     )
     assert asyncio.run(validate_json_async(request)) == opportune.validate_json(request)
     assert asyncio.run(required_ranges_json_async(request)) == (

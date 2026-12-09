@@ -469,7 +469,7 @@ fn check_slot_agrees_with_the_explanation_for_every_excluded_start() {
     assert!(!response.excluded.is_empty(), "starts are excluded");
     for excluded in &response.excluded {
         let check = engine()
-            .check_slot(&request, &proposal(excluded.start, &["rich"]))
+            .check_slot(&request.to_slot_check(proposal(excluded.start, &["rich"])))
             .unwrap();
         assert!(
             !check.valid,
@@ -531,7 +531,7 @@ fn check_slot_agrees_with_the_explanation_where_travel_and_clearance_judge_range
     let mut seen: Vec<&str> = Vec::new();
     for excluded in &response.excluded {
         let check = engine()
-            .check_slot(&request, &proposal(excluded.start, &["rich"]))
+            .check_slot(&request.to_slot_check(proposal(excluded.start, &["rich"])))
             .unwrap();
         assert!(
             !check.valid,
@@ -575,7 +575,7 @@ fn check_slot_reports_every_reason_even_when_explain_is_set() {
     request.explain = Some(Explain::new(1));
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["rich"])))
         .unwrap();
     let codes: Vec<&str> = check
         .reasons
@@ -613,7 +613,7 @@ fn a_free_host_keeps_a_start_out_of_the_explanation() {
     assert!(!response.excluded_truncated);
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(10 * 60), &["tom"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(10 * 60), &["tom"])))
         .unwrap();
     assert!(check.valid);
 }
@@ -656,7 +656,7 @@ fn a_confirmation_answers_for_the_host_it_was_given_not_the_searchs_choice() {
     assert!(offer.flags.is_empty(), "ana has a calendar");
 
     let check = engine()
-        .check_slot(&request, &proposal(minutes(9 * 60), &["tom"]))
+        .check_slot(&request.to_slot_check(proposal(minutes(9 * 60), &["tom"])))
         .unwrap();
     assert!(check.valid, "tom is free: {:?}", check.reasons);
     assert_eq!(
