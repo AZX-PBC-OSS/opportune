@@ -89,7 +89,7 @@ jobs:
       - name: Install cargo-nextest and cargo-deny
         # Native cargo-deny binary over the host toolchain rather than the Docker action,
         # avoiding two ephemeral musl toolchain downloads per release run.
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: nextest, cargo-deny
 
@@ -257,7 +257,7 @@ jobs:
         # release decides which binaryen optimises the module, so it decides the bytes of
         # the tarball the registry receives. Bump it deliberately. See the comment on the
         # step in ci.yml's `test-wasm`.
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: wasm-pack@0.15.1
 

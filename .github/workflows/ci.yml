@@ -138,7 +138,7 @@ jobs:
       - name: Install cargo-deny
         # Native binary over the host toolchain rather than the Docker action, which
         # otherwise downloads the pinned musl toolchain from scratch twice per run.
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: cargo-deny
 
@@ -372,7 +372,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: nextest
 
@@ -532,7 +532,7 @@ jobs:
         # commits and the baseline it records. Bump it deliberately, the way
         # `rust-toolchain.toml` is bumped; Dependabot tracks action SHAs, not `tool:`
         # inputs.
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: wasm-pack@0.15.1
 
