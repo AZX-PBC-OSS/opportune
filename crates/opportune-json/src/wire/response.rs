@@ -203,9 +203,9 @@ pub struct WireSlotCheck {
 /// one names.
 ///
 /// **Confirmation outside the search window:** the hulls cover only instants inside
-/// the goal's `search_window`, but `check_slot` ignores that window. Confirming a
-/// start outside it needs a new ranges query whose window contains the start,
-/// followed by the same initial fetch and event-key closure.
+/// the goal's `search_window`, and a confirmation carries no window of its own.
+/// Confirming a start outside it needs a new ranges query whose window contains the
+/// start, followed by the same initial fetch and event-key closure.
 ///
 /// **Exact closure unavailable:** a one-pass fetch is key-complete only when every
 /// copy of an event has the identical own span; otherwise fetch the full supported

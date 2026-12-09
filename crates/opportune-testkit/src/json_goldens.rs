@@ -245,11 +245,9 @@ fn proposal_and_check(
         .first()
         .expect("a confirming case's fixture offers a start");
     let proposal: Proposal = offer.to_proposal();
-    let check = engine.check_slot(&case.request, &proposal)?;
-    Ok((
-        Some(document(&WireProposal::from(&proposal))),
-        Some(wire(&WireSlotCheck::from(&check))),
-    ))
+    let written = document(&WireProposal::from(&proposal));
+    let check = engine.check_slot(&case.request.to_slot_check(proposal))?;
+    Ok((Some(written), Some(wire(&WireSlotCheck::from(&check)))))
 }
 
 /// The ranges query a ranges case sends, and the engine's answer to it.

@@ -152,16 +152,13 @@ proptest! {
         for offer in &response.offers {
             let event = &offer.events[0];
             let check = engine()
-                .check_slot(
-                    &request,
-                    &Proposal {
-                        events: vec![ProposalEvent {
-                            part: event.part.clone(),
-                            start: event.start,
-                            assignment: event.assignment.clone(),
-                        }],
-                    },
-                )
+                .check_slot(&request.to_slot_check(Proposal {
+                    events: vec![ProposalEvent {
+                        part: event.part.clone(),
+                        start: event.start,
+                        assignment: event.assignment.clone(),
+                    }],
+                }))
                 .unwrap();
             prop_assert!(
                 check.valid,

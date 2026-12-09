@@ -21,7 +21,7 @@ mod rules;
 mod selector;
 
 pub(crate) use participant::calendar_of;
-pub(crate) use request::{goal, limits, proposal, ranges_query, request};
+pub(crate) use request::{goal, limits, proposal, ranges_query, request, slot_check_request};
 pub(crate) use rules::rule;
 
 use opportune::model::Span;

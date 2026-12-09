@@ -11,15 +11,16 @@
 //!
 //! # Entry points
 //!
-//! [`parse_request`] reads a search request, and [`parse_proposal`],
-//! [`parse_ranges_query`], [`parse_rule`], [`parse_goal`], [`parse_calendar`] and
-//! [`parse_limits`] read the pieces a caller stores on its own. Each is a public
-//! [`TryFrom`] conversion too — `Request::try_from(&WireRequest)`
-//! and its siblings — so a Rust service that already holds a wire value, because it
-//! deserialized one as a field of its own request body, converts it without writing
-//! it back to JSON text. The records a service caches on their own convert the same
-//! way — `Participant::try_from(&WireParticipant)`, `Block::try_from(&WireBlock)` and
-//! `Occurrence::try_from(&WireOccurrence)` — so a calendar record read back from a
+//! [`parse_request`] reads a search request, [`parse_slot_check_request`] reads a
+//! confirmation, and [`parse_proposal`], [`parse_ranges_query`], [`parse_rule`],
+//! [`parse_goal`], [`parse_calendar`] and [`parse_limits`] read the pieces a caller
+//! stores on its own. Each is a public [`TryFrom`] conversion too:
+//! `Request::try_from(&WireRequest)` and its siblings, so a Rust service that
+//! already holds a wire value, because it deserialized one as a field of its own
+//! request body, converts it without writing it back to JSON text. The records a
+//! service caches on their own convert the same way
+//! (`Participant::try_from(&WireParticipant)`, `Block::try_from(&WireBlock)` and
+//! `Occurrence::try_from(&WireOccurrence)`), so a calendar record read back from a
 //! stored JSON document becomes the domain value without a second parse. [`to_json`]
 //! writes any wire value back out, deterministically:
 //! maps are ordered, and every required field is always present.
@@ -128,7 +129,9 @@ pub use wire::*;
 
 use opportune::Engine;
 use opportune::Limits;
-use opportune::model::{CalendarSpec, Goal, Proposal, RangesQuery, Request, Rule};
+use opportune::model::{
+    CalendarSpec, Goal, Proposal, RangesQuery, Request, Rule, SlotCheckRequest,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -239,7 +242,41 @@ pub fn parse_goal(json: &str) -> Result<Goal, JsonError> {
 /// Returns [`JsonError`] when the document is not JSON, does not match the wire
 /// shape, or names a start that is not minute-aligned.
 pub fn parse_proposal(json: &str) -> Result<Proposal, JsonError> {
-    convert::proposal(&decode::<WireProposal>(json)?)
+    convert::proposal(&decode::<WireProposal>(json)?, "")
+}
+
+/// Parses a confirmation of one proposed booking.
+///
+/// A confirmation carries only the fields the check reads: `now`, the event goal
+/// (`parts` and `zone`), the `proposal`, and the participants, rules, occurrences,
+/// excluded event keys and calendars it depends on. It has no search window, grid,
+/// candidate list, display zone, weights, offer limit, explanation or cursor, so a
+/// document carrying one is rejected rather than read with the field ignored.
+///
+/// ```
+/// use opportune_json::parse_slot_check_request;
+///
+/// let request = parse_slot_check_request(r#"
+/// {
+///   "now": "2027-03-09T15:00Z",
+///   "goal": {
+///     "parts": [{ "duration": "45m", "requirement": { "all": [{ "person": "ana" }] } }],
+///     "zone": "Europe/London"
+///   },
+///   "proposal": {
+///     "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+///   }
+/// }"#).unwrap();
+/// assert_eq!(request.now.to_string(), "2027-03-09T15:00Z");
+/// assert_eq!(request.goal.parts[0].duration.minutes(), 45);
+/// assert_eq!(request.proposal.events[0].assignment[0][0], "ana");
+/// ```
+///
+/// # Errors
+/// Returns [`JsonError`] for the same reasons [`parse_request`] does, with every
+/// proposal rejection pointing into the document at `/proposal/...`.
+pub fn parse_slot_check_request(json: &str) -> Result<SlotCheckRequest, JsonError> {
+    convert::slot_check_request(&decode::<WireSlotCheckRequest>(json)?)
 }
 
 /// Parses a ranges query.
@@ -354,41 +391,42 @@ pub fn find_availability(engine: &Engine, request_json: &str) -> Result<String, 
 
 /// The judgement of one proposed booking, as the canonical JSON `SlotCheck`.
 ///
+/// The document is a confirmation: it carries the goal, the proposal, and the
+/// participants, rules, occurrences, excluded event keys and calendars the check
+/// depends on, with no search-only field. A caller that already holds a search
+/// request projects it with [`Request::to_slot_check`](opportune::model::Request::to_slot_check)
+/// first.
+///
 /// ```
 /// # #[cfg(feature = "bundled-tzdb")] {
 /// use opportune::Engine;
 /// use opportune_json::check_slot;
 ///
 /// let engine = Engine::builder().build().unwrap();
-/// let request = r#"{
+/// let checked = check_slot(&engine, r#"{
 ///   "now": "2027-03-09T15:00Z",
 ///   "goal": {
 ///     "parts": [{ "duration": "30m", "requirement": { "all": [{ "person": "ana" }] } }],
-///     "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
 ///     "zone": "UTC"
 ///   },
+///   "proposal": {
+///     "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+///   },
 ///   "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
-/// }"#;
-/// let proposal = r#"{
-///   "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
-/// }"#;
-/// let checked = check_slot(&engine, request, proposal).unwrap();
+/// }"#).unwrap();
 /// assert!(checked.contains(r#"{"valid":true"#), "{checked}");
 /// # }
 /// ```
 ///
 /// # Errors
-/// Returns [`JsonError`] when either document is rejected, and the engine's own
-/// failure — a `proposal_*` code naming the proposal field at fault in
-/// [`path`](JsonError::path) — when the proposal does not fit the request.
-pub fn check_slot(
-    engine: &Engine,
-    request_json: &str,
-    proposal_json: &str,
-) -> Result<String, JsonError> {
-    let request = parse_request(request_json)?;
-    let proposal = parse_proposal(proposal_json)?;
-    let checked = engine.check_slot(&request, &proposal)?;
+/// Returns [`JsonError`] when the document is rejected, and the engine's own
+/// failure when the confirmation is invalid or the proposal does not fit it: an
+/// invalid confirmation carries every validation finding in
+/// [`errors`](JsonError::errors), and a `proposal_*` code names the proposal field
+/// at fault in [`path`](JsonError::path).
+pub fn check_slot(engine: &Engine, request_json: &str) -> Result<String, JsonError> {
+    let request = parse_slot_check_request(request_json)?;
+    let checked = engine.check_slot(&request)?;
     to_json(&WireSlotCheck::from(&checked))
 }
 

@@ -13,8 +13,10 @@ use opportune::tags::Selector;
 use opportune_json::{WireRequest, parse_request, schema, to_json};
 
 /// The definition names a binding generates its models from.
-const ENTRY_POINTS: [&str; 12] = [
+const ENTRY_POINTS: [&str; 14] = [
     "Request",
+    "SlotCheckRequest",
+    "SlotCheckGoal",
     "Response",
     "Proposal",
     "SlotCheck",

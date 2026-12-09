@@ -1,4 +1,5 @@
-//! Wire shapes for search requests, goals, proposals, ranges queries and limits.
+//! Wire shapes for search and confirmation requests, goals, proposals, ranges
+//! queries and limits.
 
 use std::collections::BTreeMap;
 
@@ -267,6 +268,63 @@ pub struct WireProposalEvent {
     pub start: String,
     /// The hosts to assign, one list per term.
     pub assignment: Vec<Vec<String>>,
+}
+
+/// What is being booked at confirmation: its parts and its event zone.
+///
+/// A confirmation carries none of the fields only a search reads, so it has no
+/// search window, grid, candidate list or display zone for the engine to ignore.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct WireSlotCheckGoal {
+    /// The parts of the booking. Version 1 requires exactly one.
+    pub parts: Vec<WirePart>,
+    /// The event zone.
+    pub zone: String,
+}
+
+/// A request to confirm one proposed booking.
+///
+/// It carries what confirmation reads and nothing a search would: the goal, the
+/// proposal, and the participants, rules, occurrences, excluded event keys and
+/// calendars the check depends on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct WireSlotCheckRequest {
+    /// The current instant, which the wire rounds up to the next minute.
+    pub now: String,
+    /// What is being booked.
+    pub goal: WireSlotCheckGoal,
+    /// The booking proposed for confirmation.
+    pub proposal: WireProposal,
+    /// Everyone the request knows about.
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
+    pub participants: Vec<WireParticipant>,
+    /// The final rule list.
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
+    pub rules: Vec<WireRule>,
+    /// The caller's bookings and sessions.
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
+    pub occurrences: Vec<WireOccurrence>,
+    /// The caller's event keys for the events it is moving, which the engine
+    /// ignores wherever an existing event would otherwise block time, trigger
+    /// `rest` activity or count toward a cap.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_null_default"
+    )]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
+    pub exclude_event_keys: Vec<String>,
+    /// Named working calendars, by name.
+    #[serde(default, deserialize_with = "deserialize_null_default")]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
+    pub calendars: BTreeMap<String, WireCalendarSpec>,
 }
 
 /// What calendar and occurrence data a request needs.

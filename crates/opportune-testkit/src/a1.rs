@@ -1361,16 +1361,16 @@ pub fn compare_with_oracle(
     }
 
     // `check_slot` agrees with the search for every offer and for sampled
-    // excluded starts. `check_slot` ignores the grid and the search window, and
-    // every candidate is inside the window, so a difference is a real split
-    // between the two entry points.
+    // excluded starts. The confirmation projection drops the grid and the search
+    // window, and every candidate is inside the window, so a difference is a real
+    // split between the two entry points.
     for offer in &response.offers {
         let start = offer.start().expect("an offer has an event");
         let mut check = proposal(case, start);
         check.events[0]
             .assignment
             .clone_from(&offer.events[0].assignment);
-        let slot = engine.check_slot(&request, &check).unwrap();
+        let slot = engine.check_slot(&request.to_slot_check(check)).unwrap();
         prop_assert!(
             slot.valid,
             "an offered start failed check_slot at {}",
@@ -1382,7 +1382,7 @@ pub fn compare_with_oracle(
     }
     for (start, decision) in excluded.iter().take(5) {
         let slot = engine
-            .check_slot(&request, &proposal(case, *start))
+            .check_slot(&request.to_slot_check(proposal(case, *start)))
             .unwrap();
         prop_assert!(
             !slot.valid,

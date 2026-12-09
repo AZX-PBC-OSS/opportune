@@ -766,16 +766,13 @@ fn rounding_and_the_supported_range_are_enforced_at_the_edges() {
     proposal.participants[0].calendar = Some(Vec::new());
     let last = Instant::from_minutes(Instant::MAX.minutes() - 30).unwrap();
     let slot = engine()
-        .check_slot(
-            &proposal,
-            &opportune::model::Proposal {
-                events: vec![opportune::model::ProposalEvent {
-                    part: "main".to_owned(),
-                    start: last,
-                    assignment: vec![vec!["rich".to_owned()]],
-                }],
-            },
-        )
+        .check_slot(&proposal.to_slot_check(opportune::model::Proposal {
+            events: vec![opportune::model::ProposalEvent {
+                part: "main".to_owned(),
+                start: last,
+                assignment: vec![vec!["rich".to_owned()]],
+            }],
+        }))
         .unwrap();
     assert!(slot.valid, "{:?}", slot.reasons);
     assert!(slot.reasons.is_empty());

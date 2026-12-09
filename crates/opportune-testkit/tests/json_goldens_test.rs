@@ -206,7 +206,7 @@ fn every_committed_golden_evaluates_to_its_committed_answer() {
             let proposal = parse_proposal(&document(proposal))
                 .unwrap_or_else(|error| panic!("{context}: the proposal does not parse: {error}"));
             let check = engine
-                .check_slot(&request, &proposal)
+                .check_slot(&request.to_slot_check(proposal))
                 .unwrap_or_else(|error| panic!("{context}: the slot check fails: {error}"));
             assert_eq!(
                 check.meta.engine,

@@ -168,6 +168,8 @@ mod tests {
         let definitions = bundle["$defs"].as_object().expect("the bundle has $defs");
         for name in [
             "Request",
+            "SlotCheckRequest",
+            "SlotCheckGoal",
             "Response",
             "Proposal",
             "SlotCheck",

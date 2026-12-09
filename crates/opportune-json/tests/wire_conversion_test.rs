@@ -28,8 +28,8 @@ use opportune::time::{
 use opportune_json::{
     LeadTimeParams, LeadTimeRule, MatchAll, WireBlock, WireCalendarSpec, WireGoal, WireLimits,
     WireOccurrence, WireParticipant, WireProposal, WireRangesQuery, WireRequest, WireRule,
-    WireSelector, parse_calendar, parse_goal, parse_limits, parse_proposal, parse_ranges_query,
-    parse_request, parse_rule, to_json,
+    WireSelector, WireSlotCheckRequest, parse_calendar, parse_goal, parse_limits, parse_proposal,
+    parse_ranges_query, parse_request, parse_rule, to_json,
 };
 use opportune_json::{
     WireDateCount, WireDiagnostic, WireDiagnostics, WireExcluded, WireMeta, WireOffer,
@@ -1720,7 +1720,9 @@ fn a_slot_check_serialises_every_required_field() {
     .unwrap();
     let engine = Engine::builder().build().unwrap();
     let offer = engine.find_availability(&request).unwrap().offers[0].clone();
-    let check: SlotCheck = engine.check_slot(&request, &offer.to_proposal()).unwrap();
+    let check: SlotCheck = engine
+        .check_slot(&request.to_slot_check(offer.to_proposal()))
+        .unwrap();
     let wire = WireSlotCheck::from(&check);
     let written = to_json(&wire).unwrap();
     let value: Value = serde_json::from_str(&written).unwrap();
@@ -2099,8 +2101,14 @@ fn the_engine_facade_writes_the_canonical_answer() {
     // Slot check: the same request and the offered start, judged.
     let proposal = r#"{ "events": [{ "part": "main", "start": "2027-03-09T15:00Z",
                                       "assignment": [["ana"]] }] }"#;
+    let confirmation = to_json(&WireSlotCheckRequest::from(
+        &parse_request(&request)
+            .expect("the request parses")
+            .to_slot_check(parse_proposal(proposal).expect("the proposal parses")),
+    ))
+    .expect("a confirmation serialises");
     let checked: Value = serde_json::from_str(
-        &check_slot(&engine, &request, proposal).expect("the proposal fits the request"),
+        &check_slot(&engine, &confirmation).expect("the proposal fits the request"),
     )
     .expect("a SlotCheck document");
     assert_eq!(checked["valid"], Value::Bool(true));

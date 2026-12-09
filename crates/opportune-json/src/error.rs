@@ -395,12 +395,12 @@ mod tests {
         let error = JsonError::from(opportune::Error::malformed_proposal(
             "proposal_part_unknown",
             "the goal has no part `nope`",
-            "/events/0/part",
+            "/proposal/events/0/part",
         ));
         assert_eq!(error.code(), "proposal_part_unknown");
         assert_eq!(
             error.path(),
-            "/events/0/part",
+            "/proposal/events/0/part",
             "the pointer into the proposal the caller wrote is what names the field"
         );
         assert_eq!(error.errors(), &[]);

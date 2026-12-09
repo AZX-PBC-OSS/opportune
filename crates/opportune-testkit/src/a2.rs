@@ -1301,7 +1301,7 @@ fn assert_offers(
         );
 
         let check = engine
-            .check_slot(request, &proposal(*start, event.assignment.clone()))
+            .check_slot(&request.to_slot_check(proposal(*start, event.assignment.clone())))
             .unwrap();
         prop_assert!(
             check.valid,
@@ -1403,7 +1403,7 @@ fn assert_check_slot_agrees(
 
     for (start, _) in excluded.iter().take(3) {
         let check = engine
-            .check_slot(request, &proposal(*start, assignment.clone()))
+            .check_slot(&request.to_slot_check(proposal(*start, assignment.clone())))
             .unwrap();
         prop_assert!(
             !check.valid,

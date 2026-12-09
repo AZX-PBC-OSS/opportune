@@ -194,7 +194,7 @@ fn confirm_offers(case: &Case<'_>, response: &Response) {
         let start = offer.start().expect("an offer has an event");
         let assignment = offer.events[0].assignment.clone();
         let slot = engine()
-            .check_slot(case.request, &proposal(start, assignment))
+            .check_slot(&case.request.to_slot_check(proposal(start, assignment)))
             .unwrap();
         assert!(slot.valid, "{context}: offered {start} fails check_slot");
         assert_eq!(slot.reserve, offer.events[0].reserve, "{context}: reserve");
@@ -209,8 +209,9 @@ fn confirm_exclusions(case: &Case<'_>) {
     for (start, code) in case.excluded {
         let slot = engine()
             .check_slot(
-                case.request,
-                &proposal(*start, vec![vec![case.host.to_owned()]]),
+                &case
+                    .request
+                    .to_slot_check(proposal(*start, vec![vec![case.host.to_owned()]])),
             )
             .unwrap();
         assert!(!slot.valid, "{context}: excluded {start} passes check_slot");

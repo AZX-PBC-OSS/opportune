@@ -5,7 +5,10 @@
 //! Every case here attacks a specific assumption the layer makes rather than
 //! restating the contract tests in `wire_conversion_test.rs`.
 
-use opportune_json::{WireRequest, parse_calendar, parse_goal, parse_request, parse_rule, to_json};
+use opportune_json::{
+    WireRequest, WireSlotCheckRequest, parse_calendar, parse_goal, parse_proposal, parse_request,
+    parse_rule, to_json,
+};
 
 /// A minimal request around `participants`, `rules` and any trailing members.
 fn request_with(participants: &str, rules: &str, extra: &str) -> String {
@@ -18,6 +21,21 @@ fn request_with(participants: &str, rules: &str, extra: &str) -> String {
               "participants": [{{ {participants} }}],
               "rules": [{rules}]{extra} }}"#
     )
+}
+
+/// A confirmation document embedding `proposal`, projected from the search request
+/// `request`.
+///
+/// It is built through the published projection rather than restated here, so the
+/// facade tests hand over exactly the single-body document a caller sends.
+#[cfg(feature = "bundled-tzdb")]
+fn confirmation(request: &str, proposal: &str) -> String {
+    let request = parse_request(request).expect("the request parses");
+    let proposal = parse_proposal(proposal).expect("the proposal parses");
+    to_json(&WireSlotCheckRequest::from(
+        &request.to_slot_check(proposal),
+    ))
+    .expect("a confirmation serialises")
 }
 
 /// A `status_policy` entry is caller-authored configuration, not provider data,
@@ -1060,14 +1078,14 @@ fn the_facade_keeps_a_proposal_fault_at_the_proposal_field() {
     let request = request_with("\"id\":\"ana\",\"zone\":\"UTC\"", "", "");
     let proposal = r#"{ "events": [{ "part": "other", "start": "2027-03-09T15:00Z",
                                       "assignment": [["ana"]] }] }"#;
-    let error = check_slot(&engine, &request, proposal).unwrap_err();
+    let error = check_slot(&engine, &confirmation(&request, proposal)).unwrap_err();
     assert_eq!(error.code(), "proposal_part_unknown");
-    assert_eq!(error.path(), "/events/0/part");
+    assert_eq!(error.path(), "/proposal/events/0/part");
 
     // A request that does not validate is the request's own answer, with its
     // findings, even though the proposal would fit.
     let unknown_zone = request.replace("\"zone\":\"UTC\"", "\"zone\":\"Mars/Olympus_Mons\"");
-    let error = check_slot(&engine, &unknown_zone, proposal).unwrap_err();
+    let error = check_slot(&engine, &confirmation(&unknown_zone, proposal)).unwrap_err();
     assert_eq!(error.code(), "invalid_request");
     assert!(
         error
@@ -1210,10 +1228,10 @@ fn an_out_of_range_proposal_keeps_its_code_and_pointer_through_the_wire() {
                    "assignment": [["ana"]] }]
     }"#;
 
-    let error = opportune_json::check_slot(&engine, request, proposal)
+    let error = opportune_json::check_slot(&engine, &confirmation(request, proposal))
         .expect_err("the travel after the booking has no span past the range");
     assert_eq!(error.code(), "proposal_out_of_range");
-    assert_eq!(error.path(), "/events/0/start");
+    assert_eq!(error.path(), "/proposal/events/0/start");
     assert!(error.message().contains("ana"), "{}", error.message());
 
     let written = opportune_json::find_availability(&engine, request).expect("the search runs");
