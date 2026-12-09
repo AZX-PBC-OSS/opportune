@@ -53,6 +53,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13"
           # Same caching discipline as ci.yml: the uv cache is keyed on the lockfile, so a
           # docs-only change restores it and a lock change rebuilds it.
           enable-cache: true

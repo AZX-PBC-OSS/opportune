@@ -197,6 +197,14 @@ def test_a_malformed_document_keeps_the_wire_layers_code_and_pointer() -> None:
     assert http_status_for_error(raised.value) == 422
 
 
+def test_a_rule_serde_shape_error_points_to_the_enclosing_object() -> None:
+    with pytest.raises(OpportuneError) as raised:
+        parse_rule({"id": "r", "kind": "lead_time", "params": {"min": 42}})
+    assert raised.value.code == "invalid_type"
+    assert raised.value.path is None
+    assert http_status_for_error(raised.value) == 422
+
+
 @pytest.mark.parametrize(
     "bad_input",
     [json.dumps(STORED_RULE), [STORED_RULE], 42, None],

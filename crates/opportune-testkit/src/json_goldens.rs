@@ -23,8 +23,10 @@
 //! language.
 
 use opportune::Engine;
-use opportune::model::{Explain, Proposal, RangesQuery, Request, Response};
-use opportune::time::TimeZoneDatabase;
+use opportune::model::{
+    Explain, Goal, Participant, Proposal, RangesQuery, Request, Requirement, Response, Span, Term,
+};
+use opportune::time::{Date, Duration, Instant, TimeOfDay, TimeZoneDatabase, ZoneName};
 use opportune_json::{
     WireProposal, WireRangesQuery, WireRequest, WireRequiredRanges, WireResponse, WireSlotCheck,
     to_json,
@@ -125,7 +127,43 @@ pub fn golden_cases(db: &TimeZoneDatabase) -> Vec<GoldenCase> {
             }
         }
     }
+    cases.push(display_zone_cross_midnight_case());
     cases
+}
+
+/// One dedicated case where `goal.display_zone` differs from `goal.zone` across
+/// local midnight, so the committed corpus pins distinct `event_date` and
+/// `display_date` values across every language binding.
+fn display_zone_cross_midnight_case() -> GoldenCase {
+    let event_zone = ZoneName::utc();
+    let display_zone =
+        ZoneName::new("America/Los_Angeles").expect("America/Los_Angeles is a valid zone name");
+    let date = Date::new(2027, 6, 15).expect("2027-06-15 is a valid date");
+    let now = Instant::from_utc(date, TimeOfDay::new(4, 0).expect("04:00 is a valid time"))
+        .expect("now is a valid instant");
+    let start = Instant::from_utc(date, TimeOfDay::new(6, 0).expect("06:00 is a valid time"))
+        .expect("window start is a valid instant");
+    let end = Instant::from_utc(date, TimeOfDay::new(8, 0).expect("08:00 is a valid time"))
+        .expect("window end is a valid instant");
+    let window = Span::new(start, end).expect("window start precedes end");
+    let goal = Goal::single(
+        event_zone.clone(),
+        window,
+        Duration::from_minutes(30),
+        Requirement::new(vec![Term::person("ana")]),
+    )
+    .with_display_zone(display_zone);
+    let mut request = Request::new(now, goal);
+    request
+        .participants
+        .push(Participant::new("ana", event_zone).with_calendar(Vec::new()));
+    GoldenCase {
+        id: "display-zone-cross-midnight".to_owned(),
+        use_case: "display_zone".to_owned(),
+        zone: "UTC".to_owned(),
+        request,
+        extra: Extra::Search,
+    }
 }
 
 /// Renders one case exactly as the corpus commits it.

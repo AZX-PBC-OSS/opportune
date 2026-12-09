@@ -112,10 +112,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### The response shape
 
-`Response` is the one answer `find_availability` returns, and every field is
-additive within a schema version: `meta.schema` names the version (1 today), and
-new fields, flags and reason codes arrive beside the old ones rather than
-replacing them.
+`Response` is the one answer `find_availability` returns. `meta.schema` names
+the schema version (1 today), and new fields, flags and reason codes arrive
+beside the old ones rather than replacing them. Before `1.0`, minor releases
+may add required response fields under `SCHEMA_VERSION = 1` (for example,
+`0.4.0` added required `event_date` and `display_date` on `OfferEvent`), so
+stored pre-`0.4.0` responses must be discarded or keyed by `meta.engine`.
 
 | Field | Type | What it is |
 | --- | --- | --- |
@@ -864,7 +866,11 @@ message with an empty pointer, so an Axum/Tonic handler returning
 With the `schema` feature on, `schema()` returns the whole format as one Draft
 2020-12 JSON Schema document whose `$defs` name and title every wire type.
 `opportune_json::SCHEMA_VERSION` is the request/answer schema version this build
-writes (`1` today), the same value `Response.meta.schema` reports. The Python
+writes (`1` today), the same value `Response.meta.schema` reports. Before `1.0`,
+minor releases may add required response fields without incrementing
+`SCHEMA_VERSION` (for example, `0.4.0` added required `event_date` and
+`display_date` on `OfferEvent`), so stored pre-`0.4.0` responses must be
+discarded or keyed by `meta.engine`. The Python
 Pydantic models are generated (`make codegen`) from the bundle this and
 `opportune-adapters` export together, so the parser and the typed models describe
 one format instead of two.
@@ -881,9 +887,11 @@ engine's answer does not reject a field the client has not learned yet, while
 every input model stays `extra="forbid"` and refuses a key the engine does not
 know.
 
-`upgrade_rule`, `upgrade_calendar` and `upgrade_goal` take a stored document and
+`upgrade_rule`, `upgrade_calendar` and `upgrade_goal` migrate stored input
+documents (rules, calendars, and goals): they take a stored document and
 the schema version it was written with, validate it against that version's
-meaning, and return the current version's canonical JSON. A version this build
+meaning, and return the current version's canonical JSON. They do not migrate
+stored responses. A version this build
 does not read is rejected with `unsupported_schema_version` rather than
 misread; see the Python section below for the stored-document upgrade pattern.
 Both bindings expose the same number: `SCHEMA_VERSION` from the `opportune` npm
@@ -1320,9 +1328,12 @@ reject them safely.
 `parse_rule`, `parse_calendar`, and `parse_goal` validate documents already
 known to be at this build's `SCHEMA_VERSION` (such as a current API request
 body or newly authored configuration). They accept a generated model or mapping
-and return the canonical model with the wire layer's codes and RFC 6901
-pointers; strings (including JSON text) are refused with `invalid_type` rather
-than sniffed.
+and return the canonical model with the wire layer's codes and pointers: domain
+and semantic validation failures carry exact RFC 6901 field pointers (such as
+`/params/min`), while serde shape errors inside internally tagged or untagged
+unions (`Rule`, `Term`, `LeadTimeMax`) point to the enclosing object (`path is
+None` at the document root). Strings (including JSON text) are refused with
+`invalid_type` rather than sniffed.
 
 A `TypeAdapter` failure carries no HTTP body, so pass the stored document when
 you build the envelope — `opportune.error_envelope_from_validation_error(refused,

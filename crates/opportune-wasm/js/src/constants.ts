@@ -21,6 +21,12 @@
  * number beside a document without hardcoding it. The parser functions read it from
  * here, and the test suite pins it against the compiled module's own
  * `schema_version`.
+ *
+ * Before `1.0`, minor releases (such as `0.4.0` adding required `event_date` and
+ * `display_date` on `OfferEvent`) may add required response fields under
+ * `SCHEMA_VERSION = 1`, so stored pre-`0.4.0` responses must be discarded or keyed
+ * by `meta.engine` (while `upgradeRule`, `upgradeCalendar` and `upgradeGoal`
+ * migrate stored input documents).
  */
 export const SCHEMA_VERSION: number = 1;
 

@@ -1,0 +1,51 @@
+{
+  "id": "display-zone-cross-midnight",
+  "use_case": "display_zone",
+  "zone": "UTC",
+  "request": {
+    "calendars": {},
+    "goal": {
+      "display_zone": "America/Los_Angeles",
+      "parts": [
+        {
+          "duration": "30m",
+          "id": "main",
+          "requirement": {
+            "all": [
+              {
+                "person": "ana"
+              }
+            ]
+          },
+          "tags": [],
+          "travel": {
+            "after": "0h",
+            "before": "0h",
+            "by_participant": {}
+          }
+        }
+      ],
+      "search_window": [
+        "2027-06-15T06:00Z",
+        "2027-06-15T08:00Z"
+      ],
+      "zone": "UTC"
+    },
+    "now": "2027-06-15T04:00Z",
+    "occurrences": [],
+    "participants": [
+      {
+        "calendar": [],
+        "id": "ana",
+        "kind": "person",
+        "role": "host",
+        "tags": [],
+        "zone": "UTC",
+        "zone_periods": []
+      }
+    ],
+    "rules": [],
+    "weights": {}
+  },
+  "response": "{\"offers\":[{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-15T06:00Z\",\"end\":\"2027-06-15T06:30Z\",\"event_date\":\"2027-06-15\",\"display_date\":\"2027-06-14\",\"eligible\":[[\"ana\"]],\"assignment\":[[\"ana\"]],\"reserve\":[]}],\"flags\":[]},{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-15T06:30Z\",\"end\":\"2027-06-15T07:00Z\",\"event_date\":\"2027-06-15\",\"display_date\":\"2027-06-14\",\"eligible\":[[\"ana\"]],\"assignment\":[[\"ana\"]],\"reserve\":[]}],\"flags\":[]},{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-15T07:00Z\",\"end\":\"2027-06-15T07:30Z\",\"event_date\":\"2027-06-15\",\"display_date\":\"2027-06-15\",\"eligible\":[[\"ana\"]],\"assignment\":[[\"ana\"]],\"reserve\":[]}],\"flags\":[]},{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-15T07:30Z\",\"end\":\"2027-06-15T08:00Z\",\"event_date\":\"2027-06-15\",\"display_date\":\"2027-06-15\",\"eligible\":[[\"ana\"]],\"assignment\":[[\"ana\"]],\"reserve\":[]}],\"flags\":[]}],\"dates\":[{\"date\":\"2027-06-14\",\"offers\":2},{\"date\":\"2027-06-15\",\"offers\":2}],\"truncated\":false,\"excluded\":[],\"excluded_truncated\":false,\"warnings\":[],\"meta\":{\"engine\":\"0.3.1\",\"schema\":1,\"tzdb\":\"2026f\"}}"
+}
