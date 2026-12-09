@@ -36,6 +36,7 @@ import {
   publicResponse,
   publicSlotCheck,
   singleGoal,
+  toSlotCheckRequest,
   weeklyHours,
 } from "../dist/index.js";
 import {
@@ -228,7 +229,10 @@ test("the public slot check serves the verdict, not why it failed", () => {
     events: proposal.events.map((event) => ({ ...event, start: "2027-06-14T06:00Z" })),
   };
 
-  for (const check of [checkSlot(REQUEST, proposal), checkSlot(REQUEST, outside)]) {
+  for (const check of [
+    checkSlot(toSlotCheckRequest(REQUEST, proposal)),
+    checkSlot(toSlotCheckRequest(REQUEST, outside)),
+  ]) {
     const publicCheck = json(publicSlotCheck(check));
     assert.deepEqual(Object.keys(publicCheck).sort(), ["flags", "meta", "valid"]);
     assert.equal(publicCheck.valid, check.valid);
@@ -240,7 +244,7 @@ test("the public slot check serves the verdict, not why it failed", () => {
   }
   // The control: the rejected booking's own answer does carry the reason, so dropping
   // it above is the projection rather than an answer that never had one.
-  assert.ok(checkSlot(REQUEST, outside).reasons.length > 0);
+  assert.ok(checkSlot(toSlotCheckRequest(REQUEST, outside)).reasons.length > 0);
 });
 
 test("the projections are the ones `opportune/presets` exports", () => {

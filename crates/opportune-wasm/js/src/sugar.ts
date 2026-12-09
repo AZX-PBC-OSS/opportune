@@ -1,10 +1,14 @@
 /**
- * Single-part sugar: shortcuts that produce the general types.
+ * Sugar: the single-part shortcuts that produce the general types, and the
+ * projection that turns a search request plus proposal into a confirmation.
  *
  * Nothing here is a parallel type. {@link singleGoal} builds a goal with one part,
- * {@link person} and {@link atLeast} build the requirement terms the engine matches
- * on, and the `offer*` accessors read a returned offer and rewrite it as the
- * proposal `checkSlot` takes. The one-person, one-meeting case is about ten lines.
+ * {@link singleSlotGoal} the confirmation goal with one part, and {@link person} and
+ * {@link atLeast} build the requirement terms the engine matches on. The `offer*`
+ * accessors read a returned offer and rewrite it as the proposal `checkSlot` takes,
+ * and {@link toSlotCheckRequest} projects a search request and that proposal into
+ * the one document `checkSlot` reads. The one-person, one-meeting case is about ten
+ * lines.
  *
  * The `offer*` accessors read a document the engine wrote, so what reaches them is
  * an offer in a JavaScript caller's hands rather than a type-checked one: a lookup
@@ -33,8 +37,11 @@ import type {
   PersonTerm,
   Proposal,
   Requirement,
+  Request,
   ReserveSpan,
   Selector,
+  SlotCheckGoal,
+  SlotCheckRequest,
   Span,
   Travel,
 } from "./generated/types.js";
@@ -102,6 +109,123 @@ export function singleGoal(
     ],
     search_window: searchWindow,
     zone,
+  };
+}
+
+/**
+ * What {@link singleSlotGoal} accepts: the confirmation goal's own fields and the
+ * part's.
+ *
+ * A confirmation reads no search field, so there is no search window, grid,
+ * candidate list or display zone here. Every optional field an `undefined` or a
+ * `null` leaves is the engine's own default, the reading the search goal takes.
+ */
+export interface SingleSlotGoalOptions {
+  /** The event zone. */
+  zone: string;
+  /** The part's ID, or absent for `main`. */
+  partId?: string | null | undefined;
+  /** What is being booked: one tag or a list of tags. */
+  tags?: string | readonly string[] | null | undefined;
+  /** Travel the new booking needs, or absent for none. */
+  travel?: Travel | null | undefined;
+}
+
+/**
+ * A confirmation goal with one part: the shortcut for the common single-meeting
+ * confirmation.
+ *
+ * It builds exactly what a goal with one part builds, minus the search fields
+ * confirmation never reads, so a route that confirms a proposed booking constructs
+ * the goal the same way it built the search's. The part takes the engine's default
+ * ID (`main`); `partId`, `tags` and `travel` reach the part.
+ *
+ * @throws OpportuneError with code `invalid_type` when `options` is not an object,
+ *   or `invalid_argument` when `tags` is neither a string nor a list.
+ */
+export function singleSlotGoal(
+  duration: string,
+  requirement: Requirement,
+  options: SingleSlotGoalOptions,
+): SlotCheckGoal {
+  const { zone, partId, tags, travel } = optionsOf(options, "singleSlotGoal");
+  return {
+    parts: [
+      {
+        duration,
+        requirement,
+        ...(partId == null ? {} : { id: partId }),
+        ...(tags == null ? {} : { tags: oneOrMore(tags, "tags") }),
+        ...(travel == null ? {} : { travel }),
+      },
+    ],
+    zone,
+  };
+}
+
+/**
+ * `request` and `proposal` as the confirmation document `checkSlot` reads.
+ *
+ * A search request is wider than a confirmation: it also carries the search
+ * window, grid, candidate starts, display zone, weights, limit, explanation and
+ * cursor that confirmation ignores. This projection copies the fields the check
+ * reads and drops the rest, so a route that already holds the search request can
+ * confirm an offer without naming every shared field a second time. The arrays and
+ * calendars are passed through, not copied: the result is one document to hand to
+ * the engine, and a deep copy would cost a second request's worth of allocation on
+ * every confirmation.
+ *
+ * @throws OpportuneError with code `invalid_type` when `request` is not an object
+ *   with a `goal` whose `parts` is a list, or when `proposal` is not an object.
+ */
+export function toSlotCheckRequest(request: Request, proposal: Proposal): SlotCheckRequest {
+  const stated = asRecord(request);
+  if (stated === undefined) {
+    throw rejection(
+      "invalid_type",
+      `\`toSlotCheckRequest\` reads a request, an object with a \`goal\`, not \`${typeName(request)}\``,
+    );
+  }
+  const goal = asRecord(stated["goal"]);
+  if (goal === undefined) {
+    throw rejection(
+      "invalid_type",
+      "`toSlotCheckRequest` reads a request's `goal`, an object with `parts` and `zone`, " +
+        `not \`${typeName(stated["goal"])}\``,
+    );
+  }
+  const parts = goal["parts"];
+  if (!Array.isArray(parts)) {
+    throw rejection(
+      "invalid_type",
+      "`toSlotCheckRequest` reads a request's `goal.parts` as a list, " +
+        `not \`${typeName(parts)}\``,
+    );
+  }
+  if (asRecord(proposal) === undefined) {
+    throw rejection(
+      "invalid_type",
+      `\`toSlotCheckRequest\` reads a proposal, an object with \`events\`, not \`${typeName(proposal)}\``,
+    );
+  }
+
+  const {
+    now,
+    participants,
+    rules,
+    occurrences,
+    exclude_event_keys: excludeEventKeys,
+    calendars,
+  } = request;
+  return {
+    ...(calendars == null ? {} : { calendars }),
+    ...(excludeEventKeys == null ? {} : { exclude_event_keys: excludeEventKeys }),
+    goal: { parts, zone: request.goal.zone },
+    now,
+    ...(occurrences == null ? {} : { occurrences }),
+    ...(participants == null ? {} : { participants }),
+    proposal,
+    ...(rules == null ? {} : { rules }),
   };
 }
 

@@ -31,7 +31,7 @@ import type { Diagnostic } from "./generated/types.js";
 export interface WasmEngine {
   tzdb_version(): string;
   find_availability_json(requestJson: string): string;
-  check_slot_json(requestJson: string, proposalJson: string): string;
+  check_slot_json(requestJson: string): string;
   validate_json(requestJson: string): string;
   required_ranges_json(queryJson: string): string;
   graph_calendar_view_to_blocks_json(

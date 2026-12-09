@@ -1555,7 +1555,7 @@
       "type": "object"
     },
     "RequiredRanges": {
-      "description": "One UTC envelope of data a request needs.\n\nAsk for this before a search or a confirmation when the request can be capped\nor calendars come from a provider. `calendar` is the hull the search window's\ncivil days cover; `occurrences` is the hull of the cap buckets the window\ntouches, or absent when no cap applies.\n\nThe hulls start a two-phase fetch, not a one-pass query: a cap merges every\nrecord sharing an event key across all supplied time ranges. **Initial fetch:**\nevery block whose occupied span — its own span widened by its travel — overlaps\n`calendar`, and every occurrence and block whose own span overlaps\n`occurrences`. **Event-key closure:** collect the event keys observed on those\nown-span occurrence-range records, then fetch every record carrying one of those\nkeys on every participant, all-day and otherwise nonmatching records included,\nand judge that closed request against a consistent snapshot. `occurrences` is one\nrequest-global list: fetch every occurrence, never filtering by the participants\none names.\n\n**Confirmation outside the search window:** the hulls cover only instants inside\nthe goal's `search_window`, but `check_slot` ignores that window. Confirming a\nstart outside it needs a new ranges query whose window contains the start,\nfollowed by the same initial fetch and event-key closure.\n\n**Exact closure unavailable:** a one-pass fetch is key-complete only when every\ncopy of an event has the identical own span; otherwise fetch the full supported\ntime domain with limits raised to cover it (`max_blocks_per_participant` and\n`max_occurrences`), or fail closed by returning an error rather than evaluating\nnarrowed data. See the Rust `RequiredRanges` documentation for the whole\ncontract.",
+      "description": "One UTC envelope of data a request needs.\n\nAsk for this before a search or a confirmation when the request can be capped\nor calendars come from a provider. `calendar` is the hull the search window's\ncivil days cover; `occurrences` is the hull of the cap buckets the window\ntouches, or absent when no cap applies.\n\nThe hulls start a two-phase fetch, not a one-pass query: a cap merges every\nrecord sharing an event key across all supplied time ranges. **Initial fetch:**\nevery block whose occupied span — its own span widened by its travel — overlaps\n`calendar`, and every occurrence and block whose own span overlaps\n`occurrences`. **Event-key closure:** collect the event keys observed on those\nown-span occurrence-range records, then fetch every record carrying one of those\nkeys on every participant, all-day and otherwise nonmatching records included,\nand judge that closed request against a consistent snapshot. `occurrences` is one\nrequest-global list: fetch every occurrence, never filtering by the participants\none names.\n\n**Confirmation outside the search window:** the hulls cover only instants inside\nthe goal's `search_window`, and a confirmation carries no window of its own.\nConfirming a start outside it needs a new ranges query whose window contains the\nstart, followed by the same initial fetch and event-key closure.\n\n**Exact closure unavailable:** a one-pass fetch is key-complete only when every\ncopy of an event has the identical own span; otherwise fetch the full supported\ntime domain with limits raised to cover it (`max_blocks_per_participant` and\n`max_occurrences`), or fail closed by returning an error rather than evaluating\nnarrowed data. See the Rust `RequiredRanges` documentation for the whole\ncontract.",
       "properties": {
         "calendar": {
           "$ref": "#/$defs/Span",
@@ -2195,6 +2195,128 @@
         "meta"
       ],
       "title": "SlotCheck",
+      "type": "object"
+    },
+    "SlotCheckGoal": {
+      "additionalProperties": false,
+      "description": "What is being booked at confirmation: its parts and its event zone.\n\nA confirmation carries none of the fields only a search reads, so it has no\nsearch window, grid, candidate list or display zone for the engine to ignore.",
+      "properties": {
+        "parts": {
+          "description": "The parts of the booking. Version 1 requires exactly one.",
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "type": "array"
+        },
+        "zone": {
+          "description": "The event zone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "parts",
+        "zone"
+      ],
+      "title": "SlotCheckGoal",
+      "type": "object"
+    },
+    "SlotCheckRequest": {
+      "additionalProperties": false,
+      "description": "A request to confirm one proposed booking.\n\nIt carries what confirmation reads and nothing a search would: the goal, the\nproposal, and the participants, rules, occurrences, excluded event keys and\ncalendars the check depends on.",
+      "properties": {
+        "calendars": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/CalendarSpec"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": {},
+          "description": "Named working calendars, by name."
+        },
+        "exclude_event_keys": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The caller's event keys for the events it is moving, which the engine\nignores wherever an existing event would otherwise block time, trigger\n`rest` activity or count toward a cap."
+        },
+        "goal": {
+          "$ref": "#/$defs/SlotCheckGoal",
+          "description": "What is being booked."
+        },
+        "now": {
+          "description": "The current instant, which the wire rounds up to the next minute.",
+          "type": "string"
+        },
+        "occurrences": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Occurrence"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [],
+          "description": "The caller's bookings and sessions."
+        },
+        "participants": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Participant"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [],
+          "description": "Everyone the request knows about."
+        },
+        "proposal": {
+          "$ref": "#/$defs/Proposal",
+          "description": "The booking proposed for confirmation."
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Rule"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": [],
+          "description": "The final rule list."
+        }
+      },
+      "required": [
+        "now",
+        "goal",
+        "proposal"
+      ],
+      "title": "SlotCheckRequest",
       "type": "object"
     },
     "Span": {

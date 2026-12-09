@@ -49,6 +49,7 @@ import {
   offerToProposal,
   person,
   rest,
+  toSlotCheckRequest,
 } from "../dist/index.js";
 import * as graph from "../dist/adapters/graph.js";
 import * as google from "../dist/adapters/google.js";
@@ -106,7 +107,7 @@ function reasonsBetween(response, first, until) {
 function confirmed(engine, request, start) {
   const booked = engine.findAvailability(request).offers.find((offer) => offerStart(offer) === start);
   assert.ok(booked !== undefined, `the search offered nothing at ${start}`);
-  return checkSlot(request, offerToProposal(booked)).valid;
+  return checkSlot(toSlotCheckRequest(request, offerToProposal(booked))).valid;
 }
 
 /** Both recorded Graph mailboxes, converted. */

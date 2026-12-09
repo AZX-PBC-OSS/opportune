@@ -32,6 +32,7 @@ import {
   rest,
   singleGoal,
   statusPolicy,
+  toSlotCheckRequest,
   validate,
 } from "../dist/index.js";
 import { block, hasReason, reasonsAt, rejection, starts } from "./helpers/scenario_helpers.mjs";
@@ -216,14 +217,14 @@ test("U4/U22: weighted round robin offers confirm with check slot", () => {
   assert.equal(offerCalendarUnknown(response.offers[0]), false);
 
   const proposal = offerToProposal(response.offers[0]);
-  const checked = checkSlot(request, proposal);
+  const checked = checkSlot(toSlotCheckRequest(request, proposal));
   assert.equal(checked.valid, true, "a returned offer always confirms");
   assert.deepEqual(checked.reasons, []);
 
-  const refused = checkSlot(request, {
+  const refused = checkSlot(toSlotCheckRequest(request, {
     ...proposal,
     events: [{ ...proposal.events[0], start: "2027-06-14T00:00Z" }],
-  });
+  }));
   assert.equal(refused.valid, false, "an offered slot moved onto a busy block no longer confirms");
   assert.ok(refused.reasons.some((reason) => reason.code === "blocked"));
 });

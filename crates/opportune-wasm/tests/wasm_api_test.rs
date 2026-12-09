@@ -27,9 +27,19 @@ const REQUEST: &str = r#"{
   "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
 }"#;
 
-/// The booking [`REQUEST`] offers, at the first candidate start.
-const PROPOSAL: &str = r#"{
-  "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+/// The confirmation of the booking [`REQUEST`] offers, at the first candidate
+/// start: the same participants and goal without the search window, because a
+/// confirmation carries only what it reads.
+const CONFIRMATION: &str = r#"{
+  "now": "2027-03-09T15:00Z",
+  "goal": {
+    "parts": [{ "duration": "30m", "requirement": { "all": [{ "person": "ana" }] } }],
+    "zone": "UTC"
+  },
+  "proposal": {
+    "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+  },
+  "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
 }"#;
 
 /// A `calendarView` response with one timed event in a category.
@@ -131,7 +141,7 @@ fn the_engine_answers_every_query_over_the_wasm_surface() {
 
     let checked = json(
         &engine
-            .check_slot_json(REQUEST, PROPOSAL)
+            .check_slot_json(CONFIRMATION)
             .expect("the proposal is checked"),
     );
     assert_eq!(checked["valid"], true, "{checked}");
@@ -376,18 +386,83 @@ fn a_field_the_wire_shape_does_not_name_is_reported_at_its_object() {
 }
 
 #[test]
-fn a_malformed_proposal_names_the_pointer_into_it() {
-    let proposal = r#"{
-      "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"], ["ana"]] }]
-    }"#;
+fn a_confirmation_carries_no_search_field() {
+    // The confirmation the binding reads has the search window, grid, candidate
+    // starts and display zone nowhere in it, so a search request is not a document
+    // this entry point accepts: it is rejected at the object that carries the
+    // field rather than having its search-only fields quietly dropped.
+    for (goal_field, document) in [
+        (
+            "search_window",
+            CONFIRMATION.replacen(
+                r#""zone": "UTC""#,
+                r#""search_window": ["2027-03-09T15:00Z", "2027-03-09T18:00Z"], "zone": "UTC""#,
+                1,
+            ),
+        ),
+        (
+            "grid",
+            CONFIRMATION.replacen(
+                r#""zone": "UTC""#,
+                r#""grid": { "step": "30m" }, "zone": "UTC""#,
+                1,
+            ),
+        ),
+        (
+            "candidates",
+            CONFIRMATION.replacen(
+                r#""zone": "UTC""#,
+                r#""candidates": ["2027-03-09T15:00Z"], "zone": "UTC""#,
+                1,
+            ),
+        ),
+        (
+            "display_zone",
+            CONFIRMATION.replacen(
+                r#""zone": "UTC""#,
+                r#""display_zone": "UTC", "zone": "UTC""#,
+                1,
+            ),
+        ),
+    ] {
+        let error = engine()
+            .check_slot_json(&document)
+            .expect_err("a confirmation has no search goal field");
+        let report = report(&error);
+        assert_eq!(report["code"], "unknown_field", "{goal_field}: {report}");
+        assert_eq!(report["path"], "/goal", "{goal_field}: {report}");
+        assert!(
+            report["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(goal_field)),
+            "the failure names `{goal_field}`: {report}"
+        );
+    }
+
+    // A search request is the whole document, not only its goal, so the fields the
+    // confirmation shares with it are not enough: the request itself is refused.
     let error = engine()
-        .check_slot_json(REQUEST, proposal)
+        .check_slot_json(REQUEST)
+        .expect_err("a search request is not a confirmation");
+    let report = report(&error);
+    assert_eq!(report["code"], "unknown_field", "{report}");
+    assert_eq!(report["path"], "/goal", "{report}");
+}
+
+#[test]
+fn a_malformed_proposal_names_the_pointer_into_it() {
+    let document = CONFIRMATION.replace(
+        r#""assignment": [["ana"]]"#,
+        r#""assignment": [["ana"], ["ana"]]"#,
+    );
+    let error = engine()
+        .check_slot_json(&document)
         .expect_err("the goal has one term and the proposal lists two");
     let report = report(&error);
     assert_eq!(report["code"], "proposal_term_count");
     assert_eq!(
-        report["path"], "/events/0/assignment",
-        "the pointer names the field of the proposal that does not fit: {report}"
+        report["path"], "/proposal/events/0/assignment",
+        "the pointer names the proposal inside the confirmation: {report}"
     );
 }
 

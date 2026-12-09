@@ -12,7 +12,7 @@ import {
 } from "opportune";
 import { calendarViewToBlocks } from "opportune/adapters/graph";
 import { eventsListToBlocks } from "opportune/adapters/google";
-import { businessHours, person, singleGoal } from "opportune/presets";
+import { businessHours, person, singleGoal, toSlotCheckRequest } from "opportune/presets";
 
 /** The isolate's engine: built once at module scope and reused by every request. */
 const sharedEngine = new Engine();
@@ -94,7 +94,7 @@ export default {
       return Response.json({
         diagnostics: validateJson(document),
         requiredRanges: requiredRangesJson(document),
-        slotCheck: checkSlotJson(document, offerToProposal(offer)),
+        slotCheck: checkSlotJson(toSlotCheckRequest(document, offerToProposal(offer))),
         presets: {
           businessHours: businessHours(),
           person: person("rich"),

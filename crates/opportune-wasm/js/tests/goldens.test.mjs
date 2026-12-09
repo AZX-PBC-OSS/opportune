@@ -33,6 +33,7 @@ import {
   checkSlotJson,
   findAvailabilityJson,
   requiredRangesJson,
+  toSlotCheckRequest,
   validateJson,
 } from "../dist/index.js";
 
@@ -122,7 +123,8 @@ for (const { name, golden } of CORPUS) {
 
 for (const { name, golden } of CORPUS.filter(({ golden }) => golden.slot_check !== undefined)) {
   test(`${name}: the slot check is the golden's own bytes`, () => {
-    const actual = engine.checkSlotJson(golden.request, golden.proposal);
+    const confirmation = toSlotCheckRequest(golden.request, golden.proposal);
+    const actual = engine.checkSlotJson(confirmation);
     assert.equal(
       JSON.parse(actual).meta.engine,
       VERSION,
@@ -159,8 +161,8 @@ test("the free JSON functions answer the text the engine they share answers", ()
     "the free response",
   );
   assertSameBytes(
-    checkSlotJson(confirm.golden.request, confirm.golden.proposal),
-    engine.checkSlotJson(confirm.golden.request, confirm.golden.proposal),
+    checkSlotJson(toSlotCheckRequest(confirm.golden.request, confirm.golden.proposal)),
+    engine.checkSlotJson(toSlotCheckRequest(confirm.golden.request, confirm.golden.proposal)),
     "the free slot check",
   );
   assertSameBytes(

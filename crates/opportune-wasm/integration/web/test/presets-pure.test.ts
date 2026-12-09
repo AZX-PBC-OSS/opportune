@@ -14,6 +14,8 @@ import {
   offerStart,
   person,
   singleGoal,
+  singleSlotGoal,
+  toSlotCheckRequest,
   weeklyHours,
 } from "opportune/presets";
 
@@ -88,6 +90,56 @@ describe("opportune/presets in a pure browser realm", () => {
     expect(isKnownStatus("tentative")).toBe(true);
     expect(isKnownStatus("busy")).toBe(true);
     expect(isKnownStatus("out_of_office")).toBe(false);
+  });
+
+  it("builds a stateless confirmation and projects a search request without WASM", () => {
+    const goal = singleSlotGoal(
+      "30m",
+      { all: [person("rich")] },
+      { zone: "Europe/London", partId: "visit", tags: "job/plumbing", travel: { before: "10m" } },
+    );
+    expect(goal).toEqual({
+      parts: [
+        {
+          duration: "30m",
+          requirement: { all: [{ person: "rich" }] },
+          id: "visit",
+          tags: ["job/plumbing"],
+          travel: { before: "10m" },
+        },
+      ],
+      zone: "Europe/London",
+    });
+
+    const search = {
+      now: "2027-06-14T07:00Z",
+      goal: singleGoal("30m", { all: [person("rich")] }, {
+        zone: "Europe/London",
+        searchWindow: ["2027-06-13T23:00Z", "2027-06-18T23:00Z"],
+        partId: "visit",
+      }),
+      participants: [{ id: "rich", zone: "Europe/London", calendar: [] }],
+      weights: { rich: 2 },
+      limit: 3,
+      explain: { limit: 10 },
+      cursor: "opaque",
+    };
+    const proposal = {
+      events: [{ part: "visit", start: "2027-06-14T09:00Z", assignment: [["rich"]] }],
+    };
+
+    expect(toSlotCheckRequest(search, proposal)).toEqual({
+      now: "2027-06-14T07:00Z",
+      goal: {
+        parts: [{ duration: "30m", requirement: { all: [{ person: "rich" }] }, id: "visit" }],
+        zone: "Europe/London",
+      },
+      participants: [{ id: "rich", zone: "Europe/London", calendar: [] }],
+      proposal,
+    });
+    expect(() => toSlotCheckRequest(null as unknown as typeof search, proposal)).toThrowError(
+      OpportuneError,
+    );
   });
 
   it("classifies and throws OpportuneError without initializing WASM", () => {

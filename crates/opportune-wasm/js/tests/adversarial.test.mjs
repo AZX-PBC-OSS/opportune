@@ -67,6 +67,7 @@ import {
   person,
   rest,
   singleGoal,
+  toSlotCheckRequest,
   upgradeCalendar,
   upgradeGoal,
   upgradeRule,
@@ -609,7 +610,10 @@ test("a non-finite number is a rejection, never the `null` JSON writes", () => {
   );
   // The same guard covers the documents the other entry points write.
   assertRejection(
-    () => checkSlot({ ...REQUEST, now: "2027-06-14T07:00Z" }, { events: [{ start: NaN }] }),
+    () => checkSlot(toSlotCheckRequest(
+      { ...REQUEST, now: "2027-06-14T07:00Z" },
+      { events: [{ start: NaN }] },
+    )),
     "invalid_json",
     "start",
   );

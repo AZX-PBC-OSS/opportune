@@ -1172,7 +1172,7 @@ assert (refused.reasons[0].code, refused.reasons[0].event_key) == ("blocked", "j
 ```ts
 import {
   Engine, buffers, businessHours, offerReserve, offerStart, offerToProposal,
-  person, singleGoal,
+  person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Request } from "opportune";
 
@@ -1212,7 +1212,7 @@ if (start !== "2027-03-08T20:55Z" || holds.length !== 2) {
 }
 console.log(start, holds);
 
-const confirmed = engine.checkSlot(request, offerToProposal(offer));
+const confirmed = engine.checkSlot(toSlotCheckRequest(request, offerToProposal(offer)));
 if (!confirmed.valid) throw new Error("the offered visit no longer confirms");
 console.log(confirmed.valid);
 ```
@@ -2555,7 +2555,7 @@ assert confirmed.valid
 ```ts
 import {
   Engine, atLeast, availableOnly, businessHours, capPerDay, offerAssignedHosts, offerStart,
-  offerToProposal, person, singleGoal,
+  offerToProposal, person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Block, Offer, Participant, Request } from "opportune";
 
@@ -2628,7 +2628,7 @@ const keepCy = {
     assignment: [["dana"], ["ana", "cy"]],
   }],
 };
-const refused = engine.checkSlot(request([]), keepCy);
+const refused = engine.checkSlot(toSlotCheckRequest(request([]), keepCy));
 const capped = refused.reasons.find((reason) => reason.code === "cap_reached");
 if (refused.valid || capped?.participant !== "cy" || capped.rule !== "daily_limit") {
   throw new Error("the cap was expected to refuse the proposal that keeps cy");
@@ -2645,7 +2645,7 @@ if (moved.events[0]?.eligible[1]?.join() !== "ana,bo,cy") {
 if (offerAssignedHosts(moved).join() !== "dana,ana,cy") {
   throw new Error("the weights did not choose ana and cy");
 }
-const confirmed = engine.checkSlot(request(["evt_move"]), offerToProposal(moved));
+const confirmed = engine.checkSlot(toSlotCheckRequest(request(["evt_move"]), offerToProposal(moved)));
 if (!confirmed.valid) throw new Error("the moved slot no longer confirms");
 console.log(starts(after.offers), confirmed.valid);
 ```
@@ -3085,7 +3085,7 @@ assert duplicate.path == "/rules/2/id"
 <!-- snippet: scoped-rule-ids-ts -->
 ```ts
 import {
-  Engine, andWho, businessHours, offerStart, person, singleGoal,
+  Engine, andWho, businessHours, offerStart, person, singleGoal, toSlotCheckRequest,
 } from "opportune";
 import type { Request, Rule } from "opportune";
 
@@ -3124,13 +3124,13 @@ if (bob?.code !== "outside_window" || bob.rule !== "hours") {
   throw new Error("Bob's own hours did not close 09:00 under the shared ID");
 }
 
-const refused = engine.checkSlot(request, {
+const refused = engine.checkSlot(toSlotCheckRequest(request, {
   events: [{
     part: "main",
     start: "2027-06-14T09:00Z",
     assignment: [["alice"], ["bob"]],
   }],
-});
+}));
 if (
   refused.valid ||
   !refused.reasons.some(

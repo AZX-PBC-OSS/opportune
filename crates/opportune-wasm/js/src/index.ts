@@ -90,7 +90,10 @@ export {
   offerToProposal,
   person,
   singleGoal,
+  singleSlotGoal,
+  toSlotCheckRequest,
   type SingleGoalOptions,
+  type SingleSlotGoalOptions,
 } from "./sugar.js";
 
 /**

@@ -82,17 +82,17 @@ impl WasmEngine {
     /// Judges one proposed booking against the same rules and calendars, as a
     /// JSON `SlotCheck`.
     ///
+    /// `request_json` is one confirmation document carrying the goal, the proposal
+    /// and the participants, rules, occurrences, excluded event keys and calendars
+    /// the check reads. It carries none of the fields only a search reads.
+    ///
     /// # Errors
-    /// Returns [`Err`] holding the structured payload when either document is
+    /// Returns [`Err`] holding the structured payload when the document is
     /// rejected, naming the proposal field at fault in `path` when the proposal
     /// does not fit the request.
-    pub fn check_slot_json(
-        &self,
-        request_json: &str,
-        proposal_json: &str,
-    ) -> Result<String, JsValue> {
+    pub fn check_slot_json(&self, request_json: &str) -> Result<String, JsValue> {
         self.engine
-            .check_slot_json(request_json, proposal_json)
+            .check_slot_json(request_json)
             .map_err(|error| error::rejection(&error))
     }
 
