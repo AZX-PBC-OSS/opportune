@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/AZX-PBC-OSS/opportune/compare/v0.4.0...v0.4.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* allow cargo publish to resolve freshly published sibling crates ([#50](https://github.com/AZX-PBC-OSS/opportune/issues/50)) ([0d13d71](https://github.com/AZX-PBC-OSS/opportune/commit/0d13d71ca6579eb45ebc5b07d04c0cbdf837bbec))
+
 ## [0.4.0](https://github.com/AZX-PBC-OSS/opportune/compare/v0.3.1...v0.4.0) (2026-12-09)
 
 
