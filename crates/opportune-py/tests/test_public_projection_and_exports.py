@@ -75,6 +75,9 @@ def test_the_sugar_module_is_reachable_from_the_package() -> None:
     assert "sugar" in opportune.__all__
     assert opportune.sugar.person("ana") == person("ana")
     assert opportune.sugar.single_goal is single_goal
+    for name in ("offer_event_date", "offer_display_date"):
+        assert name in opportune.__all__
+        assert getattr(opportune.sugar, name) is getattr(opportune, name)
 
 
 def test_the_adapters_marker_constants_are_reachable_from_the_package() -> None:
@@ -149,6 +152,8 @@ def test_the_public_projection_is_reachable_and_typed_by_the_package() -> None:
     assert isinstance(projected, PublicResponse)
     assert isinstance(projected.offers[0], PublicOffer)
     assert projected.offers[0].events[0].part == "main"
+    assert projected.offers[0].events[0].event_date == answer.offers[0].events[0].event_date
+    assert projected.offers[0].events[0].display_date == answer.offers[0].events[0].display_date
     assert projected.next_cursor is None, "a whole list has no next page to fetch"
     assert set(projected.model_dump()) == {
         "dates",
@@ -219,8 +224,12 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
     assert len(projected.offers) == len(answer.offers)
     for kept, source in zip(projected.offers, answer.offers, strict=True):
         assert kept.flags == source.flags == ["calendar_unknown"]
-        assert [(event.part, event.start, event.end) for event in kept.events] == [
-            (event.part, event.start, event.end) for event in source.events
+        assert [
+            (event.part, event.start, event.end, event.event_date, event.display_date)
+            for event in kept.events
+        ] == [
+            (event.part, event.start, event.end, event.event_date, event.display_date)
+            for event in source.events
         ]
 
     check = engine.check_slot(
@@ -232,6 +241,31 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
     assert verdict.valid is check.valid
     assert verdict.flags == check.flags == ["calendar_unknown"]
     assert verdict.meta == check.meta
+
+
+def test_public_response_preserves_distinct_event_and_display_dates_across_zones() -> None:
+    """When event and display zones fall on different civil dates, projection keeps both."""
+    engine = Engine()
+    request = Request(
+        now="2027-06-14T00:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="America/New_York",
+            display_zone="Europe/London",
+            search_window=("2027-06-14T23:30Z", "2027-06-15T01:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="America/New_York", calendar=[])],
+    )
+    answer = engine.find_availability(request)
+    projected = public_response(answer)
+
+    assert answer.offers, "the cross-midnight window offers starts"
+    source_event = answer.offers[0].events[0]
+    projected_event = projected.offers[0].events[0]
+    assert projected_event.event_date == source_event.event_date == "2027-06-14"
+    assert projected_event.display_date == source_event.display_date == "2027-06-15"
+    assert projected_event.event_date != projected_event.display_date
 
 
 def test_public_projection_accepts_mappings_and_rejects_malformed_inputs() -> None:
@@ -275,6 +309,29 @@ def test_public_projection_accepts_mappings_and_rejects_malformed_inputs() -> No
         assert "`response`" in raised.value.message
         if isinstance(bad, dict):
             assert isinstance(raised.value.__cause__, ValidationError)
+
+    # An answer stored before an offer carried its dates is refused at either
+    # missing field rather than projected without it.
+    for missing in ("event_date", "display_date"):
+        stored = {
+            **response_doc,
+            "offers": [
+                {
+                    **response_doc["offers"][0],
+                    "events": [
+                        {
+                            key: value
+                            for key, value in response_doc["offers"][0]["events"][0].items()
+                            if key != missing
+                        }
+                    ],
+                }
+            ],
+        }
+        with pytest.raises(OpportuneError) as raised:
+            public_response(stored)
+        assert raised.value.code == "invalid_argument"
+        assert missing in raised.value.message
 
     bad_checks: tuple[object, ...] = (
         None,

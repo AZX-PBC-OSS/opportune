@@ -20,7 +20,9 @@ from opportune import (
     find_availability,
     offer_assigned_hosts,
     offer_calendar_unknown,
+    offer_display_date,
     offer_end,
+    offer_event_date,
     offer_reserve,
     offer_start,
     offer_to_proposal,
@@ -35,8 +37,10 @@ OFFER_DOCUMENT: dict[str, object] = {
     "events": [
         {
             "assignment": [["ana"]],
+            "display_date": "2027-06-13",
             "eligible": [["ana"]],
             "end": "2027-06-14T10:00Z",
+            "event_date": "2027-06-14",
             "part": "main",
             "reserve": [],
             "start": "2027-06-14T09:30Z",
@@ -74,7 +78,7 @@ def test_an_offer_with_no_events_is_the_packages_error_not_an_index_error() -> N
     """No engine answer is eventless, and a handler catches one exception for both."""
     empty = Offer(events=[], flags=[])
 
-    for accessor in (offer_start, offer_end):
+    for accessor in (offer_start, offer_end, offer_event_date, offer_display_date):
         with pytest.raises(OpportuneError) as raised:
             accessor(empty)
         assert raised.value.code == "invalid_argument"
@@ -104,16 +108,20 @@ def test_offer_reserve_returns_the_travel_every_event_holds() -> None:
         events=[
             OfferEvent(
                 assignment=[["bob"]],
+                display_date="2027-03-08",
                 eligible=[["bob"]],
                 end="2027-03-08T21:00Z",
+                event_date="2027-03-08",
                 part="visit",
                 reserve=[to_the_visit],
                 start="2027-03-08T20:55Z",
             ),
             OfferEvent(
                 assignment=[["ana"]],
+                display_date="2027-03-09",
                 eligible=[["ana"]],
                 end="2027-03-08T21:50Z",
+                event_date="2027-03-08",
                 part="follow_up",
                 reserve=[to_the_follow_up],
                 start="2027-03-08T21:20Z",
@@ -133,11 +141,84 @@ def test_every_offer_accessor_reads_the_mapping_an_offer_is_stored_as() -> None:
 
     assert offer_start(OFFER_DOCUMENT) == offer_start(typed) == "2027-06-14T09:30Z"
     assert offer_end(OFFER_DOCUMENT) == offer_end(typed) == "2027-06-14T10:00Z"
+    assert offer_event_date(OFFER_DOCUMENT) == offer_event_date(typed) == "2027-06-14"
+    assert offer_display_date(OFFER_DOCUMENT) == offer_display_date(typed) == "2027-06-13"
     assert offer_assigned_hosts(OFFER_DOCUMENT) == offer_assigned_hosts(typed) == ["ana"]
     assert offer_calendar_unknown(OFFER_DOCUMENT) is True
     assert offer_reserve(OFFER_DOCUMENT) == offer_reserve(typed) == []
     assert offer_to_proposal(OFFER_DOCUMENT) == offer_to_proposal(typed)
     assert offer_to_proposal(OFFER_DOCUMENT).events[0].start == "2027-06-14T09:30Z"
+
+
+def test_offer_date_accessors_read_the_first_event_when_an_offer_has_more_than_one() -> None:
+    first = Offer.model_validate(OFFER_DOCUMENT).events[0]
+    later = first.model_copy(
+        update={
+            "part": "follow_up",
+            "start": "2027-06-15T09:30Z",
+            "end": "2027-06-15T10:00Z",
+            "event_date": "2027-06-15",
+            "display_date": "2027-06-14",
+        }
+    )
+    offer = Offer(events=[first, later], flags=[])
+
+    assert offer_event_date(offer) == "2027-06-14"
+    assert offer_display_date(offer) == "2027-06-13"
+
+
+@pytest.mark.parametrize("missing", ["event_date", "display_date"])
+def test_offer_date_accessors_reject_a_stored_event_missing_a_date(missing: str) -> None:
+    document = Offer.model_validate(OFFER_DOCUMENT).model_dump()
+    document["events"][0].pop(missing)
+
+    for accessor in (offer_event_date, offer_display_date):
+        with pytest.raises(OpportuneError) as raised:
+            accessor(document)
+        assert raised.value.code == "invalid_argument"
+        assert missing in raised.value.message
+
+
+def test_offer_date_accessors_read_the_first_events_dates_in_each_zone() -> None:
+    """A date accessor answers the first event's date in the zone it names.
+
+    The page is shown in London while the host and the grid are in New York, so the
+    window crosses London's midnight: a start after 23:00Z is still the 14th in New
+    York and already the 15th in London, and the two accessors must answer
+    differently. The display date is the date ``Response.dates`` counts the offer
+    under, so grouping the offers by it reproduces the answer's own histogram.
+    """
+    request = Request(
+        now="2027-06-14T20:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="America/New_York",
+            display_zone="Europe/London",
+            search_window=("2027-06-14T22:00Z", "2027-06-15T02:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="America/New_York", calendar=[])],
+    )
+    response = find_availability(request)
+
+    first = response.offers[0]
+    assert offer_start(first) == "2027-06-14T22:00Z"
+    assert offer_event_date(first) == "2027-06-14"
+    assert offer_display_date(first) == "2027-06-14"
+
+    after_midnight = next(
+        offer for offer in response.offers if offer_start(offer) == "2027-06-14T23:00Z"
+    )
+    assert offer_event_date(after_midnight) == "2027-06-14"
+    assert offer_display_date(after_midnight) == "2027-06-15"
+
+    grouped = {
+        entry.date: sum(1 for offer in response.offers if offer_display_date(offer) == entry.date)
+        for entry in response.dates
+    }
+    assert grouped == {entry.date: entry.offers for entry in response.dates}, (
+        "the offers grouped by their display date match the answer's date counts"
+    )
 
 
 @pytest.mark.parametrize(
@@ -156,6 +237,8 @@ def test_an_offer_that_is_not_one_is_the_packages_rejection(offer: object) -> No
     for accessor in (
         offer_start,
         offer_end,
+        offer_event_date,
+        offer_display_date,
         offer_assigned_hosts,
         offer_calendar_unknown,
         offer_reserve,

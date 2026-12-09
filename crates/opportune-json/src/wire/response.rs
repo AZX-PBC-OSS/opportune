@@ -38,7 +38,8 @@ pub struct WireOffer {
     pub flags: Vec<String>,
 }
 
-/// One booked event: its part, its span, who could take it and who was chosen.
+/// One booked event: its part, its span, the civil dates it falls on, who could
+/// take it and who was chosen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WireOfferEvent {
@@ -48,6 +49,12 @@ pub struct WireOfferEvent {
     pub start: String,
     /// The booking's end.
     pub end: String,
+    /// The civil date the booking starts on in the goal's event zone, as
+    /// `YYYY-MM-DD`.
+    pub event_date: String,
+    /// The civil date the booking starts on in the goal's display zone, as
+    /// `YYYY-MM-DD`.
+    pub display_date: String,
     /// Who could fill each term, one list per term.
     pub eligible: Vec<Vec<String>>,
     /// The chosen assignment, one list per term.

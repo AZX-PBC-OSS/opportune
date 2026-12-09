@@ -121,6 +121,8 @@ replacing them.
 | `offers[].events` | `Vec<OfferEvent>` | One event per goal part. Version 1 requires exactly one part, and `Offer::start`/`end` read its first/last event. |
 | `offers[].events[].part` | `String` | The part's ID — `main` unless the caller names one. An excluded start names the same `part` in `excluded[]`; a `Reason` inside it does not carry one. |
 | `offers[].events[].start`, `.end` | `Instant` | The booking's span. |
+| `offers[].events[].event_date` | `Date` | The civil date `start` falls on in the goal's event zone, from the engine's own time zone database. |
+| `offers[].events[].display_date` | `Date` | The civil date `start` falls on in the goal's display zone, which is the event zone unless the goal names another one. This is the date `dates` counts the offer under, so a booking page groups offers by it without a zone lookup of its own. |
 | `offers[].events[].eligible` | `Vec<Vec<String>>` | One list per requirement term: the hosts that can fill that term at this start, IDs sorted (never weight-ranked). An `at_least(0)` term still lists the hosts that *would* fill it here, while its matching `assignment` list stays empty. |
 | `offers[].events[].assignment` | `Vec<Vec<String>>` | The hosts chosen by weight (ties broken lexicographically by ID), one list per term in the same order as `eligible`; each name is drawn from the matching `eligible` list. An `at_least(0)` term always has an empty assignment, and `check_slot` requires each term's exact declared count. |
 | `offers[].events[].reserve` | `Vec<ReserveSpan>` | Travel to hold on a calendar: `{participant, kind, span}`, with `kind: travel` today. |
@@ -529,6 +531,8 @@ impl Goal  {
 impl Offer {
     pub fn start(&self) -> Option<Instant>;
     pub fn end(&self) -> Option<Instant>;
+    pub fn event_date(&self) -> Option<Date>;
+    pub fn display_date(&self) -> Option<Date>;
     pub fn assigned_hosts(&self) -> Vec<&str>;
     pub fn reserve(&self) -> Vec<&ReserveSpan>;
     pub fn calendar_unknown(&self) -> bool;
@@ -544,10 +548,11 @@ widest legal search window, and `ZoneName::utc()` is the infallible `"UTC"`
 spelling.
 
 `Offer::start` and
-`Offer::end` read the first and last event (the same event in version 1), and
-`Offer::reserve` flattens the travel every event holds, which is what a caller
-writes on each participant's calendar. `Offer::calendar_unknown` is true when an
-assigned host has no calendar, so the offer's availability was assumed rather
+`Offer::end` read the first and last event (the same event in version 1),
+`Offer::event_date` and `Offer::display_date` read the first event's civil date in
+each zone, and `Offer::reserve` flattens the travel every event holds, which is
+what a caller writes on each participant's calendar. `Offer::calendar_unknown` is
+true when an assigned host has no calendar, so the offer's availability was assumed rather
 than checked — the same fact the offer also carries as a `calendar_unknown` flag.
 `Offer::to_proposal` builds the proposal
 `check_slot` confirms, so an offer a caller was given can be handed straight back.
@@ -590,7 +595,8 @@ participant IDs, rule IDs, and keyless-block counts; `OfferEvent::eligible`,
 `explain` was set. Serve these fields only to authenticated operators or support
 tools (with a small `explain.limit`). On a public booking route, **force `explain`
 unset** (ignoring any client-supplied `explain`) and project each offer to the public
-fields your UI needs (such as start/end spans and `dates`). The Python package
+fields your UI needs (such as the start/end spans, the event and display dates, and
+`dates`). The Python package
 ships that projection as `opportune.public_response` / `public_slot_check` (see
 [the Python section](#engine-presets-and-sugar)) and the npm package as
 `publicResponse` / `publicSlotCheck`; a route that cannot use one has to strip the
@@ -1154,8 +1160,8 @@ both helpers raise `pydantic.ValidationError` for a value the model rejects.
 - **Human-only hosts (`opportune.presets.and_who` / `except_who`):** The participant-side twins of `unless`, also exported as `opportune.and_who` / `opportune.except_who`. They narrow `who` by intersection rather than replacing it, so `presets.and_who(presets.business_hours(), {"kind": "person"})` keeps the default `{"role": "host"}` clause beside the kind clause and reaches human hosts alone — not attendees, not resource rooms. `presets.except_who(presets.cap_per_day({"tag": "interview"}, 2), {"ids": ["ceo"]})` exempts the CEO while every other host stays subject. Passing `who={"kind": "person"}` to a builder instead replaces the default outright and also matches attendees.
 - **Rescheduling:** Pass `Request(exclude_event_keys=[...])` to ignore the event being moved during blocking, rest, and cap evaluation.
 - **Shared events (`Request(occurrences=[...])`):** Build `Occurrence(event_key=..., span=..., participants=[...])` once for a multi-participant event so a pooled cap counts it once. A cap's `count` selector sees the union of `Occurrence.tags` (settable with `with_updates(occurrence, tags=[...])`) and every same-key block's tags.
-- **Public route projections:** `opportune.public_response(response: Response | Mapping[str, object])` and `opportune.public_slot_check(check: SlotCheck | Mapping[str, object])` return `PublicResponse` / `PublicSlotCheck`, dropping operator-only fields (`warnings`, `excluded`, `excluded_truncated`, each offer's `eligible`/`assignment`/`reserve`, and a slot check's `reasons`, `reserve`, and `warnings`) while keeping `next_cursor`, the token a visitor's next page sends back. Each helper reads the model or the document it was stored or received as — a mapping read back from a cache, queue, or JSON column — and rejects a malformed document with `OpportuneError` code `invalid_argument` naming the field, never a raw `AttributeError` or `pydantic.ValidationError`; a `next_cursor` that is present but not text is rejected the same way rather than served as a cursor. The full `Response` and `SlotCheck` stay unchanged for operator routes; public booking routes must explicitly project through `public_response` / `public_slot_check` to avoid leaking internal host IDs, rules, or calendar details.
-- **Single-part sugar (`opportune.sugar`):** `single_goal` (supports `display_zone`, `grid`, `candidates`, `part_id`, `tags`, and `travel`), `person`, `at_least`, and `offer_start`, `offer_end`, `offer_assigned_hosts`, `offer_calendar_unknown`, `offer_reserve`, and `offer_to_proposal` (accepting either an `Offer` model or a raw dict). Sugar builds the standard models with no parallel semantics.
+- **Public route projections:** `opportune.public_response(response: Response | Mapping[str, object])` and `opportune.public_slot_check(check: SlotCheck | Mapping[str, object])` return `PublicResponse` / `PublicSlotCheck`, dropping operator-only fields (`warnings`, `excluded`, `excluded_truncated`, each offer's `eligible`/`assignment`/`reserve`, and a slot check's `reasons`, `reserve`, and `warnings`) while keeping `next_cursor`, the token a visitor's next page sends back, and each event's `part`, `start`, `end`, `event_date` and `display_date`. Each helper reads the model or the document it was stored or received as, a mapping read back from a cache, queue, or JSON column, and rejects a malformed document with `OpportuneError` code `invalid_argument` naming the field, never a raw `AttributeError` or `pydantic.ValidationError`; a `next_cursor` that is present but not text is rejected the same way rather than served as a cursor. The full `Response` and `SlotCheck` stay unchanged for operator routes; public booking routes must explicitly project through `public_response` / `public_slot_check` to avoid leaking internal host IDs, rules, or calendar details.
+- **Single-part sugar (`opportune.sugar`):** `single_goal` (supports `display_zone`, `grid`, `candidates`, `part_id`, `tags`, and `travel`), `person`, `at_least`, and `offer_start`, `offer_end`, `offer_event_date`, `offer_display_date`, `offer_assigned_hosts`, `offer_calendar_unknown`, `offer_reserve`, and `offer_to_proposal` (accepting either an `Offer` model or a raw dict). Sugar builds the standard models with no parallel semantics.
 
 ### FastAPI: a lifespan engine and the async entry points
 

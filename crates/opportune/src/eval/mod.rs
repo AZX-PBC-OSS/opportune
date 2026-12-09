@@ -33,7 +33,7 @@ use crate::rest::RestMemo;
 use crate::rules::{Applicable, RuleMatcher};
 use crate::tags::Role;
 use crate::time::{
-    Horizon, Instant, StartBound, TimeZoneDatabase, WorkingCalendar, Zone, ZoneSchedule,
+    Date, Horizon, Instant, StartBound, TimeZoneDatabase, WorkingCalendar, Zone, ZoneSchedule,
 };
 
 pub(crate) use blocked::{BlockedIndex, BlockedSpan};
@@ -56,7 +56,12 @@ pub(crate) struct PreResolved<'a> {
 /// Everything the pipeline needs, resolved once per request.
 pub(crate) struct Settings<'a> {
     pub(crate) part: &'a Part,
+    /// The zone offers are grouped by date in, which is `goal.zone` unless the
+    /// goal names another one.
     pub(crate) display: Zone,
+    /// The goal's event zone, resolved once per request beside `display` so an
+    /// offer's date in either zone costs no further database lookup.
+    pub(crate) event: Zone,
     /// The search window: which starts a search considers, and whose local dates
     /// the response reports.
     pub(crate) window: crate::model::Span,
@@ -86,6 +91,21 @@ pub(crate) struct Settings<'a> {
     /// Whether the booking requires non-zero travel for any participant, so
     /// `travel_reserve` returns immediately when no travel applies.
     pub(crate) has_any_travel: bool,
+}
+
+impl Settings<'_> {
+    /// The civil date `start` falls on in the event zone.
+    pub(crate) fn event_date(&self, start: Instant) -> Date {
+        self.event.zoned(start).date()
+    }
+
+    /// The civil date `start` falls on in the display zone.
+    ///
+    /// The date counts and an offer's `display_date` are both this reading, so a
+    /// page grouped by the field agrees with [`crate::model::Response::dates`].
+    pub(crate) fn display_date(&self, start: Instant) -> Date {
+        self.display.zoned(start).date()
+    }
 }
 
 /// One requirement term, resolved to the participants that can fill it.
@@ -395,6 +415,7 @@ fn settings<'a>(
     Ok(Settings {
         part,
         display,
+        event,
         window: request.goal.search_window,
         candidates,
         participants,

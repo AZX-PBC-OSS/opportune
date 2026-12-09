@@ -122,7 +122,15 @@ test("a cached answer whose `meta` lost a field is a rejection, not an undefined
     meta: { engine: "0.1.0", schema: 1 },
     offers: [
       {
-        events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }],
+        events: [
+          {
+            part: "main",
+            start: "2027-06-14T09:00Z",
+            end: "2027-06-14T09:30Z",
+            event_date: "2027-06-14",
+            display_date: "2027-06-14",
+          },
+        ],
         flags: [],
       },
     ],

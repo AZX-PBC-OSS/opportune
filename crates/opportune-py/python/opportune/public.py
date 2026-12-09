@@ -50,7 +50,21 @@ class PublicOfferEvent(OpportuneModel):
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    display_date: Annotated[
+        str,
+        Field(
+            description="The civil date the booking starts on in the goal's "
+            "display zone (YYYY-MM-DD)."
+        ),
+    ]
     end: Annotated[str, Field(description="The booking's end.")]
+    event_date: Annotated[
+        str,
+        Field(
+            description="The civil date the booking starts on in the goal's "
+            "event zone (YYYY-MM-DD)."
+        ),
+    ]
     part: Annotated[str, Field(description="The goal part's ID.")]
     start: Annotated[str, Field(description="The booking's start.")]
 
@@ -182,7 +196,13 @@ def public_response(response: Response | Mapping[str, object]) -> PublicResponse
         offers=[
             PublicOffer(
                 events=[
-                    PublicOfferEvent(part=event.part, start=event.start, end=event.end)
+                    PublicOfferEvent(
+                        part=event.part,
+                        start=event.start,
+                        end=event.end,
+                        event_date=event.event_date,
+                        display_date=event.display_date,
+                    )
                     for event in offer.events
                 ],
                 flags=offer.flags,

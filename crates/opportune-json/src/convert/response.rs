@@ -47,6 +47,8 @@ impl From<&OfferEvent> for WireOfferEvent {
             part: event.part.clone(),
             start: event.start.to_string(),
             end: event.end.to_string(),
+            event_date: event.event_date.to_string(),
+            display_date: event.display_date.to_string(),
             eligible: event.eligible.clone(),
             assignment: event.assignment.clone(),
             reserve: event.reserve.iter().map(WireReserveSpan::from).collect(),

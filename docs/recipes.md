@@ -59,7 +59,8 @@ model](#before-you-build-v1-product-model) lists the shapes every recipe uses.
 One host, one meeting type, a week of weekdays, ten-minute buffers and four
 hours' notice. The answer is the booking page: `Response.dates` is every date the
 window touches with its offer count, and `Response.offers` is every bookable
-start with who could take it.
+start with who could take it. Each offer also names the civil date it starts on in
+the event and display zones, so the page needs no zone database of its own.
 
 ### Rust
 
@@ -117,10 +118,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let response = engine.find_availability(&request)?;
 
     // A booking page: every date the window touches gets a row, and each offer is
-    // listed under its date in the display zone.
-    let display = engine
-        .time_zone_database()
-        .zone(request.goal.display_zone.as_str())?;
+    // listed under its display date, the civil date the engine read in the display
+    // zone.
     let mut page: BTreeMap<String, Vec<String>> = response
         .dates
         .iter()
@@ -128,9 +127,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     for offer in &response.offers {
         let start = offer.start().ok_or("an offer has an event")?;
-        page.entry(display.zoned(start).date().to_string())
-            .or_default()
-            .push(start.to_string());
+        let date = offer.display_date().ok_or("an offer has an event")?;
+        page.entry(date.to_string()).or_default().push(start.to_string());
     }
 
     // Four hours of notice from Monday 08:00 opens the week at 12:00 London.
@@ -151,9 +149,6 @@ means "unknown", and every offer resting on that host carries the
 
 <!-- snippet: personal-link-python -->
 ```python
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
 import opportune
 
 request = opportune.Request(
@@ -174,12 +169,9 @@ request = opportune.Request(
 
 response = opportune.find_availability(request)
 
-display = ZoneInfo(request.goal.display_zone or request.goal.zone)
 page: dict[str, list[str]] = {count.date: [] for count in response.dates}
 for offer in response.offers:
-    start = opportune.offer_start(offer)
-    date = datetime.fromisoformat(start).astimezone(display).date().isoformat()
-    page[date].append(start)
+    page[opportune.offer_display_date(offer)].append(opportune.offer_start(offer))
 
 assert page["2027-06-14"][0] == "2027-06-14T11:00Z"
 assert len(page["2027-06-14"]) == 10
@@ -195,7 +187,7 @@ with `find_availability_json`.
 <!-- snippet: personal-link-ts -->
 ```ts
 import {
-  Engine, businessHours, buffers, minNotice, offerStart, person, singleGoal,
+  Engine, businessHours, buffers, minNotice, offerDisplayDate, offerStart, person, singleGoal,
 } from "opportune";
 import type { Request } from "opportune";
 
@@ -212,16 +204,11 @@ const request: Request = {
 using engine = new Engine();
 const response = engine.findAvailability(request);
 
-// `Response.dates` is keyed in the display zone, which is the event zone unless
-// the goal names another one.
-const dayOf = (instant: string) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: request.goal.display_zone ?? request.goal.zone,
-  }).format(new Date(instant));
+// `Response.dates` and each offer's `display_date` are the display zone's, which
+// is the event zone unless the goal names another one.
 const page = new Map<string, string[]>(response.dates.map((count) => [count.date, []]));
 for (const offer of response.offers) {
-  const start = offerStart(offer);
-  page.get(dayOf(start))?.push(start);
+  page.get(offerDisplayDate(offer))?.push(offerStart(offer));
 }
 
 const monday = page.get("2027-06-14");

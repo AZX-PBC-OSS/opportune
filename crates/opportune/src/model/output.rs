@@ -60,6 +60,24 @@ impl Offer {
         self.events.last().map(|event| event.end)
     }
 
+    /// The offer's event date: the civil date its first event starts on in the
+    /// goal's event zone, since version 1 has one part.
+    #[must_use]
+    pub fn event_date(&self) -> Option<Date> {
+        self.events.first().map(|event| event.event_date)
+    }
+
+    /// The offer's display date: the civil date its first event starts on in the
+    /// goal's display zone, which is the event zone unless the goal names another
+    /// one.
+    ///
+    /// This is the date [`Response::dates`] counts the offer under, so a booking
+    /// page groups offers by it without a second zone lookup.
+    #[must_use]
+    pub fn display_date(&self) -> Option<Date> {
+        self.events.first().map(|event| event.display_date)
+    }
+
     /// The hosts the offer assigns, one per slot, in term and ID order.
     #[must_use]
     pub fn assigned_hosts(&self) -> Vec<&str> {
@@ -134,7 +152,8 @@ impl Offer {
     }
 }
 
-/// One booked event: its part, its span, who could take it and who was chosen.
+/// One booked event: its part, its span, the civil dates it falls on, who could
+/// take it and who was chosen.
 ///
 /// The engine produces the event inside an [`Offer`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +165,11 @@ pub struct OfferEvent {
     pub start: Instant,
     /// The booking's end.
     pub end: Instant,
+    /// The civil date `start` falls on in the goal's event zone.
+    pub event_date: Date,
+    /// The civil date `start` falls on in the goal's display zone, which is the
+    /// event zone unless the goal names another one.
+    pub display_date: Date,
     /// Who could fill each term, sorted by ID. One list per term.
     pub eligible: Vec<Vec<String>>,
     /// The chosen assignment: one list per term, sorted by ID.
@@ -354,7 +378,7 @@ pub struct SlotCheck {
 mod tests {
     use super::{Offer, OfferEvent, ReserveKind, ReserveSpan};
     use crate::model::Span;
-    use crate::time::Instant;
+    use crate::time::{Date, Instant};
 
     fn instant(minute: i64) -> Instant {
         Instant::from_minutes(Instant::MIN.minutes() + minute).unwrap()
@@ -378,6 +402,8 @@ mod tests {
                     part: "first".to_owned(),
                     start: instant(60),
                     end: instant(90),
+                    event_date: Date::new(2024, 1, 1).unwrap(),
+                    display_date: Date::new(2023, 12, 31).unwrap(),
                     eligible: Vec::new(),
                     assignment: Vec::new(),
                     reserve: vec![hold("ana", 30, 60)],
@@ -386,6 +412,8 @@ mod tests {
                     part: "second".to_owned(),
                     start: instant(120),
                     end: instant(150),
+                    event_date: Date::new(2024, 1, 1).unwrap(),
+                    display_date: Date::new(2024, 1, 1).unwrap(),
                     eligible: Vec::new(),
                     assignment: Vec::new(),
                     reserve: vec![hold("tom", 90, 120), hold("tom", 150, 180)],
@@ -403,5 +431,45 @@ mod tests {
             ["ana", "tom", "tom"]
         );
         assert_eq!(reserved[2].span.end(), instant(180));
+    }
+
+    /// Both date accessors read the first event, as `start` does, and each answers
+    /// the date its own zone produced rather than one shared guess.
+    #[test]
+    fn an_offers_dates_are_its_first_events_two_dates() {
+        let offer = Offer {
+            events: vec![
+                OfferEvent {
+                    part: "first".to_owned(),
+                    start: instant(60),
+                    end: instant(90),
+                    event_date: Date::new(2024, 1, 1).unwrap(),
+                    display_date: Date::new(2023, 12, 31).unwrap(),
+                    eligible: Vec::new(),
+                    assignment: Vec::new(),
+                    reserve: Vec::new(),
+                },
+                OfferEvent {
+                    part: "second".to_owned(),
+                    start: instant(120),
+                    end: instant(150),
+                    event_date: Date::new(2024, 1, 2).unwrap(),
+                    display_date: Date::new(2024, 1, 2).unwrap(),
+                    eligible: Vec::new(),
+                    assignment: Vec::new(),
+                    reserve: Vec::new(),
+                },
+            ],
+            flags: Vec::new(),
+        };
+
+        assert_eq!(offer.event_date(), Some(Date::new(2024, 1, 1).unwrap()));
+        assert_eq!(offer.display_date(), Some(Date::new(2023, 12, 31).unwrap()));
+        let empty = Offer {
+            events: Vec::new(),
+            flags: Vec::new(),
+        };
+        assert_eq!(empty.event_date(), None);
+        assert_eq!(empty.display_date(), None);
     }
 }

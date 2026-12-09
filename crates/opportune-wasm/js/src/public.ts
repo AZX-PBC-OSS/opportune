@@ -39,18 +39,14 @@
 
 import { rejection } from "./errors.js";
 import { asRecord, typeName } from "./json.js";
-import type { DateCount, Meta, Response, SlotCheck } from "./generated/types.js";
+import type { DateCount, Meta, OfferEvent, Response, SlotCheck } from "./generated/types.js";
 import type { OfferFlag } from "./vocabulary.js";
 
 /** One goal part's time in an offer, without who fills it. */
-export interface PublicOfferEvent {
-  /** The booking's end. */
-  end: string;
-  /** The goal part's ID. */
-  part: string;
-  /** The booking's start. */
-  start: string;
-}
+export type PublicOfferEvent = Pick<
+  OfferEvent,
+  "end" | "event_date" | "display_date" | "part" | "start"
+>;
 
 /** A bookable time: its parts, and what the visitor should know about it. */
 export interface PublicOffer {
@@ -275,11 +271,19 @@ function publicOffer(value: unknown, index: number): PublicOffer {
 function publicEvent(value: unknown, offer: string, position: number): PublicOfferEvent {
   const where = `event ${position} of ${offer}`;
   const call = "publicResponse";
-  const event = documentOf(value, call, `${where}, an object with \`part\`, \`start\` and \`end\``);
+  const event = documentOf(
+    value,
+    call,
+    `${where}, an object with \`part\`, \`start\`, \`end\`, \`event_date\` and \`display_date\``,
+  );
+  const read = (key: keyof PublicOfferEvent, kind: string): string =>
+    field(event, key, isText, `${where}'s \`${key}\` as ${kind}`, call);
   return {
-    end: field(event, "end", isText, `${where}'s \`end\` as an instant`, call),
-    part: field(event, "part", isText, `${where}'s \`part\` as an ID`, call),
-    start: field(event, "start", isText, `${where}'s \`start\` as an instant`, call),
+    display_date: read("display_date", "a civil date"),
+    end: read("end", "an instant"),
+    event_date: read("event_date", "a civil date"),
+    part: read("part", "an ID"),
+    start: read("start", "an instant"),
   };
 }
 

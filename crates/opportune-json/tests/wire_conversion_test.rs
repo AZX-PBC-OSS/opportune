@@ -1353,7 +1353,7 @@ fn a_response_round_trips_through_the_wire() {
         r#"{{ "now": "2027-03-09T15:00Z",
               "goal": {{ "parts": [{{ "duration": "30m", "travel": {{ "before": "10m", "after": "10m" }},
                                     "requirement": {{ "all": [{{ "person": "ana" }}] }} }}],
-                        "search_window": {HOUR}, "zone": "UTC" }},
+                        "search_window": {HOUR}, "zone": "UTC", "display_zone": "Asia/Tokyo" }},
               "participants": [{{ "id": "ana", "zone": "UTC", "calendar": [] }}],
               "rules": [{{ "id": "r_buf", "kind": "clearance",
                            "params": {{ "before": "10m", "after": "10m",
@@ -1380,10 +1380,8 @@ fn a_response_round_trips_through_the_wire() {
 
     let value: Value = serde_json::from_str(&written).unwrap();
     let object = value.as_object().expect("a response is an object");
-    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
-    keys.sort_unstable();
     assert_eq!(
-        keys,
+        sorted_keys(&value),
         [
             "dates",
             "excluded",
@@ -1419,21 +1417,29 @@ fn a_response_round_trips_through_the_wire() {
     );
 
     let offer = &object["offers"][0];
-    assert_eq!(offer_fields(offer), ["events", "flags"]);
+    assert_eq!(sorted_keys(offer), ["events", "flags"]);
     let event = &offer["events"][0];
-    let mut event_keys: Vec<&str> = event
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    event_keys.sort_unstable();
     assert_eq!(
-        event_keys,
-        ["assignment", "eligible", "end", "part", "reserve", "start"]
+        sorted_keys(event),
+        [
+            "assignment",
+            "display_date",
+            "eligible",
+            "end",
+            "event_date",
+            "part",
+            "reserve",
+            "start",
+        ]
     );
     // Travel the booking needs is a reserve span, and the round trip above proved
     // those read back too.
+    let booked = &response.offers[0].events[0];
+    assert_ne!(booked.event_date, booked.display_date);
+    assert_eq!(booked.event_date.to_string(), "2027-03-09");
+    assert_eq!(booked.display_date.to_string(), "2027-03-10");
+    assert_eq!(event["event_date"], Value::from("2027-03-09"));
+    assert_eq!(event["display_date"], Value::from("2027-03-10"));
     assert!(
         !event["reserve"].as_array().unwrap().is_empty(),
         "the request's travel is a reserve span on the offer: {event}",
@@ -1625,6 +1631,8 @@ fn every_answer_type_reads_a_field_a_newer_engine_added() {
                 part: "main".to_owned(),
                 start: "2027-03-09T15:00Z".to_owned(),
                 end: "2027-03-09T15:45Z".to_owned(),
+                event_date: "2027-03-09".to_owned(),
+                display_date: "2027-03-09".to_owned(),
                 eligible: vec![vec!["ana".to_owned()]],
                 assignment: vec![vec!["ana".to_owned()]],
                 reserve: vec![WireReserveSpan {
@@ -1684,10 +1692,10 @@ fn every_answer_type_reads_a_field_a_newer_engine_added() {
     assert_eq!(reads_an_additive_field(&required_ranges), required_ranges);
 }
 
-/// The keys of an offer, so the assertion names the whole contract once.
+/// The keys of `value`, sorted, so an assertion names the whole contract once.
 #[cfg(feature = "bundled-tzdb")]
-fn offer_fields(offer: &Value) -> Vec<&str> {
-    let mut keys: Vec<&str> = offer
+fn sorted_keys(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
         .as_object()
         .unwrap()
         .keys()

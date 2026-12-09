@@ -10,6 +10,8 @@
 
 #![cfg(feature = "bundled-tzdb")]
 
+use std::collections::BTreeMap;
+
 use opportune::model::{
     Block, Cap, CapMeasure, CapPer, CapPeriod, Clearance, Goal, Occurrence, Part, Participant,
     ParticipantTravel, Proposal, ProposalEvent, RangesQuery, Request, Requirement, Rest, Rule,
@@ -58,7 +60,6 @@ fn booking(zone: &str, window: Span) -> Request {
             Requirement::new(vec![Term::person("ana")]),
         ),
     );
-    request.goal.display_zone = name(zone);
     request.participants = vec![participant];
     request
 }
@@ -800,6 +801,84 @@ fn date_counts_are_the_local_dates_the_windows_minutes_fall_on() {
                 .sum::<usize>(),
             response.offers.len(),
             "{zone} {window:?}: every offer is counted on exactly one date"
+        );
+    }
+}
+
+/// An offer carries the civil date its start falls on in the goal's event zone and
+/// in its display zone, and the display date is the date the summary counts it on.
+///
+/// The defaulting case is one reading in both fields; the mismatched cases cross a
+/// UTC midnight and a spring-forward transition, where a display date computed from
+/// the event zone (or from an instant's own date part) would differ.
+#[test]
+fn an_offers_event_and_display_dates_follow_both_zones() {
+    let engine = engine();
+    let db = engine.time_zone_database();
+    let date_in = |zone: &str, instant: Instant| {
+        db.zone(zone)
+            .expect("the zone is carried")
+            .zoned(instant)
+            .date()
+    };
+    let cases = [
+        // The display zone defaults to the event zone, so both dates agree.
+        (
+            "Europe/London",
+            None,
+            span(utc(2027, 6, 14, 0, 0), utc(2027, 6, 15, 0, 0)),
+        ),
+        // UTC midnight is still the previous civil date in New York.
+        (
+            "Europe/London",
+            Some("America/New_York"),
+            span(utc(2027, 6, 14, 0, 0), utc(2027, 6, 15, 0, 0)),
+        ),
+        // The window crosses New York's spring-forward, so its display days are not
+        // all 24 hours long.
+        (
+            "UTC",
+            Some("America/New_York"),
+            span(utc(2027, 3, 13, 0, 0), utc(2027, 3, 16, 0, 0)),
+        ),
+    ];
+    for (event, display, window) in cases {
+        let mut request = booking(event, window);
+        if let Some(display) = display {
+            request.goal.display_zone = name(display);
+        }
+        let shown = display.unwrap_or(event);
+        let response = engine.find_availability(&request).expect("the search runs");
+        assert!(
+            !response.offers.is_empty(),
+            "{event} shown in {shown}: the fixture offers starts"
+        );
+
+        let mut counted: BTreeMap<Date, usize> = BTreeMap::new();
+        for offer in &response.offers {
+            let start = offer.start().expect("an offer has an event");
+            assert_eq!(
+                offer.event_date(),
+                Some(date_in(event, start)),
+                "{event} shown in {shown}: {start} is the event zone's date"
+            );
+            assert_eq!(
+                offer.display_date(),
+                Some(date_in(shown, start)),
+                "{event} shown in {shown}: {start} is the display zone's date"
+            );
+            *counted
+                .entry(offer.display_date().expect("read above"))
+                .or_default() += 1;
+        }
+        let reported: BTreeMap<Date, usize> = response
+            .dates
+            .iter()
+            .map(|count| (count.date, count.offers))
+            .collect();
+        assert_eq!(
+            counted, reported,
+            "{event} shown in {shown}: the display dates count the offers they hold"
         );
     }
 }
