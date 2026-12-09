@@ -166,7 +166,25 @@ fn projecting_a_search_request_confirms_identically_whatever_the_search_fields_a
         )
         .expect("a valid window")
         .with_who(Selector::tag(tag("team/nobody"))),
+        Rule::new(
+            "horizon",
+            RuleKind::LeadTime(LeadTime {
+                min: Duration::ZERO,
+                max: Some(LeadTimeMax::WorkingDays {
+                    count: 1,
+                    calendar: "ops".to_owned(),
+                }),
+            }),
+        ),
     ];
+    request.calendars.insert(
+        "ops".to_owned(),
+        CalendarSpec {
+            zone: zone(),
+            working_days: Weekdays::weekdays(),
+            holidays: Vec::new(),
+        },
+    );
 
     let baseline_valid = verdict(&request.to_slot_check(proposal(monday(11, 0))));
     let baseline_past = verdict(&request.to_slot_check(proposal(monday(9, 0))));
@@ -362,6 +380,48 @@ fn evaluation_still_enforces_blocks_caps_rest_and_travel_on_a_stateless_request(
             (monday(9, 10), monday(9, 30)),
             (monday(10, 0), monday(10, 20)),
         ]
+    );
+}
+
+#[test]
+fn projection_preserves_occurrences_and_exclusions_for_caps() {
+    let mut part = simple_part();
+    part.tags = vec![tag("interview")];
+    let mut request = Request::new(
+        monday(0, 0),
+        Goal::single_part(zone(), span(monday(0, 0), monday(23, 0)), part),
+    );
+    request.participants = vec![host("ana")];
+    request.rules = vec![Rule::new(
+        "daily",
+        RuleKind::Cap(Cap::new(
+            Selector::Tag(tag("interview")),
+            CapMeasure::Count,
+            1,
+            CapPeriod::Day,
+            CapPer::Each,
+            RuleZone::Event,
+            Weekday::Monday,
+        )),
+    )];
+    request.occurrences = vec![
+        Occurrence::new(
+            "existing",
+            span(monday(9, 0), monday(9, 30)),
+            vec!["ana".to_owned()],
+        )
+        .expect("a well-formed occurrence")
+        .with_tags(vec![tag("interview")]),
+    ];
+
+    let capped = verdict(&request.to_slot_check(proposal(monday(14, 0))));
+    assert!(!capped.valid);
+    assert_eq!(capped.reasons[0].code, ReasonCode::CapReached);
+
+    request.exclude_event_keys.push("existing".to_owned());
+    assert!(
+        verdict(&request.to_slot_check(proposal(monday(14, 0)))).valid,
+        "the same occurrence does not count when it is the booking being moved"
     );
 }
 

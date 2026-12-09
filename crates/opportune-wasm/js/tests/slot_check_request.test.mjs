@@ -170,6 +170,11 @@ test("toSlotCheckRequest copies the confirmation fields and drops the search one
     rules: [
       businessHours("mon-sat", "08:00-18:00"),
       capPerDay({ tag: "interview" }, 2, { ruleId: "daily_limit" }),
+      {
+        id: "horizon",
+        kind: "lead_time",
+        params: { min: "0m", max: { working_days: 1, calendar: "org" } },
+      },
     ],
     calendars: { org: { zone: "America/New_York", working_days: "mon-fri" } },
     exclude_event_keys: ["evt-rebooked"],
@@ -249,6 +254,41 @@ test("toSlotCheckRequest copies the confirmation fields and drops the search one
   assert.deepEqual(refused, checkSlot(toSlotCheckRequest(bare, blocked)));
   assert.equal(refused.valid, false);
   assert.ok(refused.reasons.some((reason) => reason.code === "blocked"));
+});
+
+test("toSlotCheckRequest preserves occurrences and exclusions for caps", () => {
+  const request = {
+    now: "2027-03-09T08:00Z",
+    goal: singleGoal("30m", { all: [person("ana")] }, {
+      zone: "UTC",
+      searchWindow: ["2027-03-09T09:00Z", "2027-03-09T18:00Z"],
+      tags: ["interview"],
+    }),
+    participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+    rules: [capPerDay({ tag: "interview" }, 1, { ruleId: "daily_limit" })],
+    occurrences: [{
+      event_key: "existing-interview",
+      participants: ["ana"],
+      span: ["2027-03-09T09:00Z", "2027-03-09T09:30Z"],
+      tags: ["interview"],
+    }],
+  };
+  const proposal = {
+    events: [{ part: "main", start: "2027-03-09T15:00Z", assignment: [["ana"]] }],
+  };
+
+  const capped = checkSlot(toSlotCheckRequest(request, proposal));
+  assert.equal(capped.valid, false);
+  assert.deepEqual(
+    capped.reasons.map((reason) => [reason.code, reason.rule]),
+    [["cap_reached", "daily_limit"]],
+  );
+
+  const moved = checkSlot(toSlotCheckRequest({
+    ...request,
+    exclude_event_keys: ["existing-interview"],
+  }, proposal));
+  assert.equal(moved.valid, true, "the booking being moved does not spend its old cap");
 });
 
 test("a malformed proposal reports a pointer into /proposal", () => {

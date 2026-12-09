@@ -530,6 +530,7 @@ Presets construct the standard `Rule` types directly, with no parallel semantics
 impl Goal  {
     pub fn single(zone, search_window, duration, requirement) -> Goal;
     pub fn single_part(zone, search_window, part: Part) -> Goal;
+    pub fn to_slot_check(&self) -> SlotCheckGoal;
 }
 impl SlotCheckGoal {
     pub fn single(zone, duration, requirement) -> SlotCheckGoal;
@@ -553,7 +554,8 @@ impl ZoneName { pub fn utc() -> ZoneName; }
 ```
 
 `Goal::single` is `Goal::new` with one `Part::new`; `Goal::single_part` is the
-same shortcut when the caller already holds a `Part`. `SlotCheckGoal::single`
+same shortcut when the caller already holds a `Part`. `Goal::to_slot_check`
+projects just that goal, dropping its search-only fields. `SlotCheckGoal::single`
 and `SlotCheckGoal::single_part` are the confirmation twins, building the
 one-part goal [`check_slot`](#check_slot-and-proposals) takes with no search
 field. `Request::to_slot_check` projects a search request and its proposal into
