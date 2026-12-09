@@ -31,11 +31,14 @@
 //! assert_eq!(request.goal.parts[0].id, "main");
 //! ```
 
+mod eval_input;
 mod goal;
 mod output;
 mod participant;
 mod rule;
+mod slot_check;
 
+pub(crate) use eval_input::EvalInput;
 pub use goal::{Goal, Part, ParticipantTravel, Requirement, Term, Travel, ZonePeriod};
 pub use output::{
     DateCount, Meta, Offer, OfferEvent, OfferFlag, ReserveKind, ReserveSpan, Response,
@@ -46,6 +49,7 @@ pub use rule::{
     Cap, CapMeasure, CapPer, CapPeriod, Clearance, LeadTime, LeadTimeMax, Rest, Rule, RuleKind,
     StatusEffect, StatusPolicy, StatusPolicyEntry,
 };
+pub use slot_check::{SlotCheckGoal, SlotCheckRequest};
 // The tag vocabulary's three types a model value names: `Participant.role`, and
 // `Rule.who`, `Term::AtLeast.of` and `StatusPolicyEntry.tags`. They travel with
 // the domain types so a caller can name every field type of every value here
@@ -360,6 +364,20 @@ impl Request {
     #[must_use]
     pub fn weight(&self, participant: &str) -> i32 {
         self.weights.get(participant).copied().unwrap_or(0)
+    }
+
+    /// The fields confirmation and evaluation share, borrowed from this request.
+    pub(crate) fn eval_input(&self) -> EvalInput<'_> {
+        EvalInput {
+            now: self.now,
+            parts: &self.goal.parts,
+            zone: &self.goal.zone,
+            participants: &self.participants,
+            rules: &self.rules,
+            occurrences: &self.occurrences,
+            exclude_event_keys: &self.exclude_event_keys,
+            calendars: &self.calendars,
+        }
     }
 }
 

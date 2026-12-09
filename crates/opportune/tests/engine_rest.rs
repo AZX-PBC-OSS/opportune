@@ -285,7 +285,9 @@ fn clearance_precedes_rest_and_check_slot_reports_both() {
     assert_eq!(reason.code, ReasonCode::Clearance);
     assert_eq!(reason.rule.as_deref(), Some("buffers"));
 
-    let check = engine().check_slot(&request, &proposal(morning)).unwrap();
+    let check = engine()
+        .check_slot(&request.to_slot_check(proposal(morning)))
+        .unwrap();
     assert!(!check.valid);
     let codes: Vec<ReasonCode> = check.reasons.iter().map(|reason| reason.code).collect();
     assert_eq!(
@@ -308,7 +310,7 @@ fn clearance_precedes_rest_and_check_slot_reports_both() {
     let response = engine().find_availability(&offered_request).unwrap();
     assert_eq!(offered(&response), [later]);
     let check = engine()
-        .check_slot(&offered_request, &proposal(later))
+        .check_slot(&offered_request.to_slot_check(proposal(later)))
         .unwrap();
     assert!(check.valid);
     assert!(check.reasons.is_empty());
@@ -631,7 +633,7 @@ fn rest_protects_the_last_supported_minute() {
     request.goal.parts[0].duration = Duration::from_minutes(1);
 
     let check = engine()
-        .check_slot(&request, &proposal(last))
+        .check_slot(&request.to_slot_check(proposal(last)))
         .expect("the proposal fits the request");
     assert!(!check.valid);
     assert_eq!(

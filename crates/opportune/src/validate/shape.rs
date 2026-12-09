@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::Engine;
 use crate::error::{Diagnostic, Diagnostics, Error, escape_pointer_token};
 use crate::eval::resolve_schedule;
-use crate::model::Request;
+use crate::model::{EvalInput, Request};
 use crate::time::{GridZone, Instant, TimeZoneDatabase, WorkingCalendar, ZoneSchedule};
 
 /// Resolution artifacts gathered while validating a request's structure.
@@ -23,17 +23,16 @@ pub(super) struct StructureResolved<'a> {
 /// calendar is valid) so later passes never re-scan or re-resolve them.
 pub(super) fn check_structure<'a>(
     engine: &Engine,
-    request: &'a Request,
+    input: EvalInput<'a>,
     diagnostics: &mut Diagnostics,
 ) -> StructureResolved<'a> {
     let db = engine.time_zone_database();
-    let participant_ids = check_participant_shapes(request, diagnostics);
-    check_goal_shape(db, request, diagnostics);
-    let schedules = check_participant_zones(db, request, diagnostics);
-    let calendars = check_calendars(db, request, diagnostics);
-    super::rules::check_rules(db, request, &participant_ids, diagnostics);
-    check_occurrences(request, diagnostics);
-    check_weights(request, &participant_ids, diagnostics);
+    let participant_ids = check_participant_shapes(input, diagnostics);
+    check_goal_shape(db, input, diagnostics);
+    let schedules = check_participant_zones(db, input, diagnostics);
+    let calendars = check_calendars(db, input, diagnostics);
+    super::rules::check_rules(db, input, &participant_ids, diagnostics);
+    check_occurrences(input, diagnostics);
     StructureResolved {
         participant_ids,
         schedules,
@@ -43,11 +42,15 @@ pub(super) fn check_structure<'a>(
 
 /// One participant a weight names must be in the request: a weight for somebody
 /// absent is a caller's mistake, not an assignment the engine can honour.
-fn check_weights(
-    request: &Request,
-    participant_ids: &BTreeSet<&str>,
-    diagnostics: &mut Diagnostics,
-) {
+///
+/// A weight is search-only, so this runs with the search shape and not with the
+/// structure every confirmation also checks.
+fn check_weights(request: &Request, diagnostics: &mut Diagnostics) {
+    let participant_ids: BTreeSet<&str> = request
+        .participants
+        .iter()
+        .map(|participant| participant.id.as_str())
+        .collect();
     for id in request.weights.keys() {
         if !participant_ids.contains(id.as_str()) {
             diagnostics.errors.push(
@@ -64,11 +67,11 @@ fn check_weights(
 /// Participant IDs must be non-blank and unique, and every block that names an
 /// event must name one. Returns the set of declared participant IDs.
 fn check_participant_shapes<'a>(
-    request: &'a Request,
+    input: EvalInput<'a>,
     diagnostics: &mut Diagnostics,
 ) -> BTreeSet<&'a str> {
     let mut seen = BTreeSet::new();
-    for (index, participant) in request.participants.iter().enumerate() {
+    for (index, participant) in input.participants.iter().enumerate() {
         if participant.id.trim().is_empty() {
             diagnostics.errors.push(
                 Diagnostic::new(
@@ -116,16 +119,16 @@ fn check_participant_shapes<'a>(
     seen
 }
 
-/// The goal: one part and resolvable zones.
-fn check_goal_shape(db: &TimeZoneDatabase, request: &Request, diagnostics: &mut Diagnostics) {
-    match request.goal.parts.len() {
+/// The goal: one part and a resolvable event zone.
+fn check_goal_shape(db: &TimeZoneDatabase, input: EvalInput<'_>, diagnostics: &mut Diagnostics) {
+    match input.parts.len() {
         1 => {}
         count => diagnostics.errors.push(
             Diagnostic::new("part_count", Error::PartCount { parts: count }.to_string())
                 .with_path("/goal/parts".to_owned()),
         ),
     }
-    for (index, part) in request.goal.parts.iter().enumerate() {
+    for (index, part) in input.parts.iter().enumerate() {
         if part.id.trim().is_empty() {
             diagnostics.errors.push(
                 Diagnostic::new(
@@ -151,34 +154,36 @@ fn check_goal_shape(db: &TimeZoneDatabase, request: &Request, diagnostics: &mut 
             );
         }
     }
-    for (what, name, field) in [
-        ("goal zone", &request.goal.zone, "/goal/zone"),
-        (
-            "display zone",
-            &request.goal.display_zone,
-            "/goal/display_zone",
-        ),
-    ] {
-        if let Err(err) = db.zone(name.as_str()) {
-            diagnostics.errors.push(
-                Diagnostic::new(err.code(), format!("{what} `{name}`: {err}"))
-                    .with_path(field.to_owned()),
-            );
-        }
+    if let Err(err) = db.zone(input.zone.as_str()) {
+        diagnostics.errors.push(
+            Diagnostic::new(err.code(), format!("goal zone `{}`: {err}", input.zone))
+                .with_path("/goal/zone".to_owned()),
+        );
     }
 }
 
-/// The shape of the search a goal describes: one of a grid or candidate starts,
-/// and a grid zone that resolves.
+/// The shape of the search a goal describes: one of a grid or candidate starts, a
+/// grid zone that resolves, a display zone that resolves, and weights that name
+/// participants the request carries.
 ///
-/// A confirmation names the start it proposes, so neither the grid nor the search
-/// window decides anything for it and neither has to be well formed.
+/// A confirmation names the start it proposes and groups nothing by date, so none
+/// of these decides anything for it and none of them has to be well formed.
 pub(super) fn check_search_shape(
     engine: &Engine,
     request: &Request,
     diagnostics: &mut Diagnostics,
 ) {
     let db = engine.time_zone_database();
+    if let Err(err) = db.zone(request.goal.display_zone.as_str()) {
+        diagnostics.errors.push(
+            Diagnostic::new(
+                err.code(),
+                format!("display zone `{}`: {err}", request.goal.display_zone),
+            )
+            .with_path("/goal/display_zone".to_owned()),
+        );
+    }
+    check_weights(request, diagnostics);
     if request.goal.grid.is_some() && request.goal.candidates.is_some() {
         diagnostics.errors.push(
             Diagnostic::new(
@@ -228,11 +233,11 @@ pub(super) fn check_cursor(request: &Request, diagnostics: &mut Diagnostics) -> 
 /// schedules so later validation and evaluation stages never re-resolve them.
 fn check_participant_zones(
     db: &TimeZoneDatabase,
-    request: &Request,
+    input: EvalInput<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Vec<Option<ZoneSchedule>> {
-    let mut schedules = Vec::with_capacity(request.participants.len());
-    for (index, participant) in request.participants.iter().enumerate() {
+    let mut schedules = Vec::with_capacity(input.participants.len());
+    for (index, participant) in input.participants.iter().enumerate() {
         // The home zone and the periods are checked separately so one unknown
         // name is reported once, against the place it was written.
         match db.zone(participant.zone.as_str()) {
@@ -271,12 +276,12 @@ fn check_participant_zones(
 /// re-sorting holidays.
 fn check_calendars(
     db: &TimeZoneDatabase,
-    request: &Request,
+    input: EvalInput<'_>,
     diagnostics: &mut Diagnostics,
 ) -> Option<BTreeMap<String, WorkingCalendar>> {
     let mut calendars = BTreeMap::new();
     let mut all_valid = true;
-    for (name, calendar) in &request.calendars {
+    for (name, calendar) in input.calendars {
         let key = escape_pointer_token(name);
         match db.zone(calendar.zone.as_str()) {
             Ok(zone) => {
@@ -310,9 +315,9 @@ fn check_calendars(
 /// Occurrences must name at least one participant, their keys must be real, and
 /// their keys are unique: two occurrences with one key would be two different
 /// spans for the same event.
-fn check_occurrences(request: &Request, diagnostics: &mut Diagnostics) {
+fn check_occurrences(input: EvalInput<'_>, diagnostics: &mut Diagnostics) {
     let mut seen = BTreeSet::new();
-    for (index, occurrence) in request.occurrences.iter().enumerate() {
+    for (index, occurrence) in input.occurrences.iter().enumerate() {
         let key = occurrence.event_key.trim();
         if key.is_empty() {
             diagnostics.errors.push(

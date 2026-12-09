@@ -159,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ],
         }],
     };
-    let refused = engine.check_slot(&at_capacity, &keep_cy)?;
+    let refused = engine.check_slot(&at_capacity.to_slot_check(keep_cy))?;
     assert!(!refused.valid);
     let capped = refused
         .reasons
@@ -177,7 +177,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(starts(&after.offers), [utc((2027, 6, 15), (11, 0))]);
     assert_eq!(after.offers[0].events[0].eligible[1], ["ana", "bo", "cy"]);
     assert_eq!(after.offers[0].assigned_hosts(), ["dana", "ana", "cy"]);
-    let confirmed = engine.check_slot(&moving, &after.offers[0].to_proposal())?;
+    let confirmed = engine
+        .check_slot(&moving.to_slot_check(after.offers[0].to_proposal()))?;
     assert!(confirmed.valid);
     assert!(confirmed.reasons.is_empty());
     Ok(())

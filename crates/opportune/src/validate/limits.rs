@@ -4,35 +4,20 @@
 use crate::Engine;
 use crate::error::{Diagnostic, Diagnostics, escape_pointer_token};
 use crate::limits::Limits;
-use crate::model::{Participant, Request, Rule, RuleKind, Span};
+use crate::model::{EvalInput, Participant, Request, Rule, RuleKind, Span};
 use crate::time::{Duration, Instant};
 
 /// The configured limits that bound a request's size, which hold whether or not a
 /// search runs.
-pub(super) fn check_limits(engine: &Engine, request: &Request, diagnostics: &mut Diagnostics) {
+pub(super) fn check_limits(engine: &Engine, input: EvalInput<'_>, diagnostics: &mut Diagnostics) {
     let limits = engine.limits();
 
-    if let Some(explain) = &request.explain
-        && explain.limit > limits.max_explain_limit
-    {
-        diagnostics.errors.push(
-            Diagnostic::new(
-                "explain_limit",
-                format!(
-                    "the request asks for {} explanation reasons, above the configured maximum \
-                     of {}",
-                    explain.limit, limits.max_explain_limit
-                ),
-            )
-            .with_path("/explain/limit".to_owned()),
-        );
-    }
     diagnostics.errors.extend(size_limit_diagnostics(
         limits,
-        &request.participants,
-        &request.rules,
+        input.participants,
+        input.rules,
     ));
-    for (index, participant) in request.participants.iter().enumerate() {
+    for (index, participant) in input.participants.iter().enumerate() {
         if participant.blocks().len() > limits.max_blocks_per_participant {
             diagnostics.errors.push(
                 Diagnostic::new(
@@ -48,21 +33,51 @@ pub(super) fn check_limits(engine: &Engine, request: &Request, diagnostics: &mut
             );
         }
     }
-    if request.occurrences.len() > limits.max_occurrences {
+    if input.occurrences.len() > limits.max_occurrences {
         diagnostics.errors.push(
             Diagnostic::new(
                 "occurrences_limit",
                 format!(
                     "the request holds {} occurrences, above the configured maximum of {}",
-                    request.occurrences.len(),
+                    input.occurrences.len(),
                     limits.max_occurrences
                 ),
             )
             .with_path("/occurrences".to_owned()),
         );
     }
-    check_exclude_event_keys(limits, request, diagnostics);
-    check_requirement_limits(limits, request, diagnostics);
+    check_exclude_event_keys(limits, input, diagnostics);
+    check_requirement_limits(limits, input, diagnostics);
+}
+
+/// The `explain.limit` a search asks for, against the configured maximum.
+///
+/// An explanation is search-only, so only search validation supplies this check.
+/// It belongs to the cheap limit phase, before structural matching and candidate
+/// generation, whose work an over-limit explanation has already refused.
+pub(super) fn check_explain_limit(
+    engine: &Engine,
+    request: &Request,
+    diagnostics: &mut Diagnostics,
+) {
+    let limits = engine.limits();
+    let Some(explain) = &request.explain else {
+        return;
+    };
+    if explain.limit <= limits.max_explain_limit {
+        return;
+    }
+    diagnostics.errors.push(
+        Diagnostic::new(
+            "explain_limit",
+            format!(
+                "the request asks for {} explanation reasons, above the configured maximum \
+                 of {}",
+                explain.limit, limits.max_explain_limit
+            ),
+        )
+        .with_path("/explain/limit".to_owned()),
+    );
 }
 
 /// The checks on the event keys a request excludes: how many it may name, and that
@@ -72,8 +87,8 @@ pub(super) fn check_limits(engine: &Engine, request: &Request, diagnostics: &mut
 /// occurrence cap is more exclusion work than any request may ask for. That length
 /// is reported on its own, before the entries are read, so a document validation
 /// rejects is never scanned one key at a time.
-fn check_exclude_event_keys(limits: &Limits, request: &Request, diagnostics: &mut Diagnostics) {
-    let keys = &request.exclude_event_keys;
+fn check_exclude_event_keys(limits: &Limits, input: EvalInput<'_>, diagnostics: &mut Diagnostics) {
+    let keys = input.exclude_event_keys;
     if keys.len() > limits.max_occurrences {
         diagnostics.errors.push(
             Diagnostic::new(
@@ -109,14 +124,14 @@ fn check_exclude_event_keys(limits: &Limits, request: &Request, diagnostics: &mu
 /// The slot count bounds the hosts, and a zero-count term asks for none: without
 /// a cap on the term count any number of them would reach the joint fillability
 /// check, which builds a candidate list per term.
-fn check_requirement_limits(limits: &Limits, request: &Request, diagnostics: &mut Diagnostics) {
+fn check_requirement_limits(limits: &Limits, input: EvalInput<'_>, diagnostics: &mut Diagnostics) {
     // Only a single-part goal has a requirement the engine will evaluate. Any
     // other shape is answered by `part_count` in the structural pass, without
     // scanning terms that can never reach matching.
-    if request.goal.parts.len() != 1 {
+    if input.parts.len() != 1 {
         return;
     }
-    for (index, part) in request.goal.parts.iter().enumerate() {
+    for (index, part) in input.parts.iter().enumerate() {
         let path = format!("/goal/parts/{index}/requirement/all");
         let slots = part.requirement.slots();
         if slots > limits.max_requirement_slots {
@@ -226,11 +241,15 @@ fn zone_periods_diagnostics(
 /// the engine builds spans it, so one far past the calendar reaches a range no
 /// search can pay to build. The bound is the same for a booking, either kind of
 /// travel and a clearance because each one widens that range.
-pub(super) fn check_durations(engine: &Engine, request: &Request, diagnostics: &mut Diagnostics) {
+pub(super) fn check_durations(
+    engine: &Engine,
+    input: EvalInput<'_>,
+    diagnostics: &mut Diagnostics,
+) {
     let maximum = i64::from(engine.limits().max_duration_minutes);
     // A block's travel widens the span it holds, and the span a booking is judged
     // against, so it is bounded like the booking's own travel.
-    for (index, participant) in request.participants.iter().enumerate() {
+    for (index, participant) in input.participants.iter().enumerate() {
         for (block_index, block) in participant.blocks().iter().enumerate() {
             for (field, duration) in [
                 ("before", block.travel_before),
@@ -257,7 +276,7 @@ pub(super) fn check_durations(engine: &Engine, request: &Request, diagnostics: &
             }
         }
     }
-    for (index, part) in request.goal.parts.iter().enumerate() {
+    for (index, part) in input.parts.iter().enumerate() {
         check_duration(
             diagnostics,
             maximum,
@@ -292,7 +311,7 @@ pub(super) fn check_durations(engine: &Engine, request: &Request, diagnostics: &
             }
         }
     }
-    for (index, rule) in request.rules.iter().enumerate() {
+    for (index, rule) in input.rules.iter().enumerate() {
         let RuleKind::Clearance(clearance) = &rule.kind else {
             continue;
         };

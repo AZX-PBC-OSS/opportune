@@ -43,7 +43,7 @@ use crate::error::Error;
 use crate::eval::ParticipantSettings;
 use crate::exclude::ExcludedKeys;
 use crate::intervals::{IntervalSet, Span as MinuteSpan};
-use crate::model::{Cap, CapMeasure, CapPer, CapPeriod, Part, Request, RuleKind, Span};
+use crate::model::{Cap, CapMeasure, CapPer, CapPeriod, EvalInput, Part, RuleKind, Span};
 use crate::tags::Tag;
 use crate::time::{
     Date, Instant, RuleZone, TimeOfDay, TimeZoneDatabase, Weekday, Zone, ZoneSchedule,
@@ -70,9 +70,12 @@ pub(crate) struct CountedEvent {
 /// The order is deterministic: by start, then end, then the participant list, the
 /// tags, and the caller's event key, so two requests carrying the same events in a
 /// different order produce the same sequence.
-pub(crate) fn counted_events(request: &Request, excluded: &ExcludedKeys<'_>) -> Vec<CountedEvent> {
+pub(crate) fn counted_events(
+    input: EvalInput<'_>,
+    excluded: &ExcludedKeys<'_>,
+) -> Vec<CountedEvent> {
     let mut events: Vec<CountedEvent> = Vec::new();
-    let known: BTreeSet<&str> = request
+    let known: BTreeSet<&str> = input
         .participants
         .iter()
         .map(|participant| participant.id.as_str())
@@ -85,7 +88,7 @@ pub(crate) fn counted_events(request: &Request, excluded: &ExcludedKeys<'_>) -> 
     // need no set at all.
     let mut tag_sets: BTreeMap<usize, BTreeSet<Tag>> = BTreeMap::new();
 
-    for occurrence in &request.occurrences {
+    for occurrence in input.occurrences {
         // An excluded event is one the caller is moving: it never enters `events`,
         // so it contributes no span, no participants and no tags to any bucket.
         if excluded.excludes(Some(occurrence.event_key.as_str())) {
@@ -114,7 +117,7 @@ pub(crate) fn counted_events(request: &Request, excluded: &ExcludedKeys<'_>) -> 
         });
     }
 
-    for participant in &request.participants {
+    for participant in input.participants {
         for block in participant.blocks() {
             if excluded.excludes(block.event_key.as_deref()) {
                 continue;
@@ -545,7 +548,7 @@ fn bucket_after(label: Date, period: CapPeriod) -> Result<Date, Error> {
 /// reports first.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn populate_caps<'a>(
-    request: &'a Request,
+    input: EvalInput<'a>,
     part: &Part,
     event: &Zone,
     db: &TimeZoneDatabase,
@@ -566,12 +569,12 @@ pub(crate) fn populate_caps<'a>(
     if covered.is_empty() {
         return Ok(());
     }
-    let events = counted_events(request, excluded);
+    let events = counted_events(input, excluded);
     // The events each cap measures, borrowed from `events` and reused across cap
     // rules: building the view costs one pass over the events per rule, and no
     // event's tags, participants or key are copied for it.
     let mut measured: Vec<&CountedEvent> = Vec::new();
-    for (position, rule) in request.rules.iter().enumerate() {
+    for (position, rule) in input.rules.iter().enumerate() {
         let RuleKind::Cap(cap) = &rule.kind else {
             continue;
         };
@@ -595,7 +598,7 @@ pub(crate) fn populate_caps<'a>(
                 let fixed = fixed_cap_zone(cap, event, db)?;
                 let covered_ids: BTreeSet<&str> = covered
                     .iter()
-                    .map(|index| request.participants[*index].id.as_str())
+                    .map(|index| input.participants[*index].id.as_str())
                     .collect();
                 let usage = Arc::new(pooled_usage(cap, &fixed, &covered_ids, &measured, &filter)?);
                 for &index in covered {
@@ -620,7 +623,7 @@ pub(crate) fn populate_caps<'a>(
                     cap,
                     zone.as_ref(),
                     participants,
-                    request,
+                    input,
                     covered,
                     &measured,
                     &filter,
@@ -736,14 +739,14 @@ fn each_usages(
     cap: &Cap,
     zone: Option<&Zone>,
     participants: &[ParticipantSettings<'_>],
-    request: &Request,
+    input: EvalInput<'_>,
     covered: &[usize],
     measured: &[&CountedEvent],
     filter: &BucketFilter,
 ) -> Result<Vec<BTreeMap<Date, u64>>, Error> {
     let covered_index: BTreeMap<&str, usize> = covered
         .iter()
-        .map(|index| (request.participants[*index].id.as_str(), *index))
+        .map(|index| (input.participants[*index].id.as_str(), *index))
         .collect();
     let mut usages: Vec<BTreeMap<Date, u64>> = vec![BTreeMap::new(); participants.len()];
     for event in measured {

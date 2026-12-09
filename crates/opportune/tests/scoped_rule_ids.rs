@@ -211,7 +211,7 @@ fn assert_excluded_by(
     );
 
     let check = engine
-        .check_slot(request, &proposal(start))
+        .check_slot(&request.to_slot_check(proposal(start)))
         .expect("the proposed start is structurally valid");
     assert!(!check.valid);
     let confirmed = reason_for(&check.reasons, participant).expect("the confirmed reason");
@@ -508,7 +508,7 @@ fn status_policies_share_an_id_and_each_host_keeps_its_own_verdict() {
     );
     assert!(
         engine
-            .check_slot(&request, &proposal(utc(MONDAY, 9, 0)))
+            .check_slot(&request.to_slot_check(proposal(utc(MONDAY, 9, 0))))
             .expect("the proposed start is structurally valid")
             .valid
     );

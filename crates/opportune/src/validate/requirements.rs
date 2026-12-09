@@ -5,24 +5,24 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{Diagnostic, Diagnostics, escape_pointer_token};
 use crate::matching;
-use crate::model::{Part, Participant, Request, Term};
+use crate::model::{EvalInput, Part, Participant, Term};
 use crate::rules::named_ids;
 use crate::tags::Role;
 
 /// The requirement's own checks: known participants, assignable hosts, terms
 /// that could be filled on their own, and terms that can be filled jointly.
 pub(super) fn check_requirement(
-    request: &Request,
+    input: EvalInput<'_>,
     participant_ids: &BTreeSet<&str>,
     diagnostics: &mut Diagnostics,
 ) {
     // First-seen lookup preserves `.iter().find(...)` semantics even if a
     // malformed request carried duplicate participant IDs.
     let mut by_id: BTreeMap<&str, &Participant> = BTreeMap::new();
-    for participant in &request.participants {
+    for participant in input.participants {
         by_id.entry(participant.id.as_str()).or_insert(participant);
     }
-    for (part_index, part) in request.goal.parts.iter().enumerate() {
+    for (part_index, part) in input.parts.iter().enumerate() {
         let terms_path = format!("/goal/parts/{part_index}/requirement/all");
         // A part with no host slot cannot be booked at all: there is nobody to
         // assign, so the search has nothing to answer with.
@@ -43,7 +43,7 @@ pub(super) fn check_requirement(
         let mut short = false;
         for (index, term) in part.requirement.terms.iter().enumerate() {
             short |= check_term(
-                request,
+                input,
                 &by_id,
                 participant_ids,
                 part,
@@ -54,7 +54,7 @@ pub(super) fn check_requirement(
             );
         }
         if !short {
-            check_joint_fillability(request, part_index, part, diagnostics);
+            check_joint_fillability(input, part_index, part, diagnostics);
         }
         for id in part.travel.by_participant.keys() {
             if !participant_ids.contains(id.as_str()) {
@@ -82,7 +82,7 @@ pub(super) fn check_requirement(
 /// asking for more hosts than any participant matches.
 #[allow(clippy::too_many_arguments)]
 fn check_term(
-    request: &Request,
+    input: EvalInput<'_>,
     by_id: &BTreeMap<&str, &Participant>,
     participant_ids: &BTreeSet<&str>,
     part: &Part,
@@ -143,7 +143,7 @@ fn check_term(
             // A term is filled by hosts: an attendee matching the selector is
             // never assigned, so counting one would hide an unfillable
             // requirement.
-            let hosts = request
+            let hosts = input
                 .participants
                 .iter()
                 .filter(|participant| participant.role == Role::Host)
@@ -173,7 +173,7 @@ fn check_term(
 /// its own: overlapping pools can satisfy every count and still be unable to
 /// supply enough distinct people across the whole requirement.
 fn check_joint_fillability(
-    request: &Request,
+    input: EvalInput<'_>,
     part_index: usize,
     part: &Part,
     diagnostics: &mut Diagnostics,
@@ -183,7 +183,7 @@ fn check_joint_fillability(
         .terms
         .iter()
         .map(|term| {
-            request
+            input
                 .participants
                 .iter()
                 .filter(|participant| term.filled_by(participant))

@@ -4,7 +4,7 @@
 use crate::error::{Diagnostics, Error};
 use crate::eval;
 use crate::limits::Limits;
-use crate::model::{Proposal, Request, RequiredRanges, Response, SlotCheck};
+use crate::model::{Request, RequiredRanges, Response, SlotCheck, SlotCheckRequest};
 use crate::time::TimeZoneDatabase;
 
 /// An engine: the time zone database and the limits every request is judged
@@ -134,19 +134,17 @@ impl Engine {
     /// [`Engine::find_availability`] uses, ignoring the grid and the search
     /// window.
     ///
-    /// The request is checked for what a confirmation depends on — its structure,
-    /// its requirement, and the configured limits on its size and durations — and
-    /// not for what only a search needs: a
-    /// search window longer than the configured maximum, a grid producing more
-    /// candidate starts than the configured maximum, both a grid and candidate
-    /// starts, or a grid zone that cannot be resolved. None of those decide
-    /// anything about the proposed start, so none of them rejects it.
+    /// A [`SlotCheckRequest`] carries only what confirmation depends on: its
+    /// structure, its requirement, the proposed booking, and the configured limits
+    /// on its size and durations. It carries no search window, grid, candidate
+    /// starts, display zone, weights, offer limit, explanation or cursor, so none
+    /// of those is validated or resolved here.
     ///
-    /// Every failing reason is returned, whether or not the request asked for an
-    /// explanation, so a caller confirming a booking always learns what stands in
-    /// the way. For a booking [`Engine::find_availability`] offered, the answer is
-    /// valid with no reasons and the same flags and reserve spans the offer
-    /// carries.
+    /// Every failing reason is returned, whether or not a search would have asked
+    /// for an explanation, so a caller confirming a booking always learns what
+    /// stands in the way. For a booking [`Engine::find_availability`] offered, the
+    /// answer is valid with no reasons and the same flags and reserve spans the
+    /// offer carries.
     ///
     /// A proposal whose booking, or whose required travel, reaches past either edge
     /// of the supported range is rejected rather than answered: the model has no
@@ -157,7 +155,7 @@ impl Engine {
     ///
     /// ```
     /// # #[cfg(feature = "bundled-tzdb")] {
-    /// use opportune::model::{Goal, Participant, Proposal, ProposalEvent, Request, Requirement, Span, Term};
+    /// use opportune::model::{Goal, Participant, Request, Requirement, Span, Term};
     /// use opportune::Engine;
     /// use opportune::time::{Duration, Instant, ZoneName};
     ///
@@ -176,13 +174,7 @@ impl Engine {
     ///     .push(Participant::new("rich", zone).with_calendar(Vec::new()));
     ///
     /// let offer = engine.find_availability(&request).unwrap().offers[0].clone();
-    /// let check = engine.check_slot(&request, &Proposal {
-    ///     events: vec![ProposalEvent {
-    ///         part: "main".to_owned(),
-    ///         start: offer.start().unwrap(),
-    ///         assignment: vec![vec!["rich".to_owned()]],
-    ///     }],
-    /// }).unwrap();
+    /// let check = engine.check_slot(&request.to_slot_check(offer.to_proposal())).unwrap();
     /// assert!(check.valid);
     /// assert!(check.reasons.is_empty());
     /// # }
@@ -195,15 +187,16 @@ impl Engine {
     /// (an unknown part, the wrong number of terms or hosts, a repeated host, an
     /// attendee assigned, a host that does not fill its term, or a booking whose
     /// occupied range is not representable, with code `proposal_out_of_range` at
-    /// `/events/{index}/start`), and an
+    /// `/proposal/events/{index}/start`), and an
     /// [`Error::Time`] failure for a value that cannot be resolved.
-    pub fn check_slot(&self, request: &Request, proposal: &Proposal) -> Result<SlotCheck, Error> {
+    pub fn check_slot(&self, request: &SlotCheckRequest) -> Result<SlotCheck, Error> {
+        let input = request.eval_input();
         let (diagnostics, pre_resolved) = crate::validate::validate_for_slot(self, request);
         if !diagnostics.is_valid() {
             return Err(Error::invalid_request(diagnostics.errors));
         }
-        let event = crate::validate::check_proposal(request, proposal)?;
-        let settings = eval::slot_settings_resolved(self, request, event.start, pre_resolved)?;
+        let event = crate::validate::check_proposal(input, &request.proposal)?;
+        let settings = eval::slot_settings_resolved(self, input, event.start, pre_resolved)?;
         let assignment: Vec<&str> = event
             .assignment
             .iter()
@@ -409,8 +402,8 @@ pub fn find_availability(request: &Request) -> Result<Response, Error> {
 /// # Errors
 /// Returns the same failures [`Engine::check_slot`] does.
 #[cfg(feature = "bundled-tzdb")]
-pub fn check_slot(request: &Request, proposal: &Proposal) -> Result<SlotCheck, Error> {
-    default_engine()?.check_slot(request, proposal)
+pub fn check_slot(request: &SlotCheckRequest) -> Result<SlotCheck, Error> {
+    default_engine()?.check_slot(request)
 }
 
 /// Static checks, using a default engine with the bundled database and default

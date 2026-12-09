@@ -15,7 +15,7 @@ use crate::reasons::{Reason, ReasonCode, ReasonParams};
 use crate::time::{Date, Instant};
 
 use super::ParticipantSettings;
-use super::Settings;
+use super::SearchSettings;
 use super::allowed::representable;
 use super::blocked::{BlockedSpan, blackout_overlapping, block_overlapping, overlaps};
 
@@ -379,28 +379,28 @@ fn occupied_span(participant: &ParticipantSettings<'_>, own: &MinuteSpan) -> Opt
 }
 
 /// Whether each participant can take `start`, in `eligible` indexed like
-/// `Settings::participants`, with the ones that cannot in `failed` in the same
+/// `settings.core.participants`, with the ones that cannot in `failed` in the same
 /// order.
 ///
 /// Every participant an offer depends on is judged once per start, because one
 /// participant may fill several terms and an attendee gates the whole offer. The
-/// answers are indexed like `Settings::participants` so a term's eligible list is
+/// answers are indexed like the request's participants so a term's eligible list is
 /// a filter rather than a second walk over the request. Only the answer is built
 /// here: most starts of a real request are offered, and an offer needs nobody's
 /// reason, so the allocating reason path runs only for the participants `failed`
 /// names, and only when the start is excluded and the request asked to know why.
 pub(crate) fn start_eligibility(
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     start: Instant,
     own: &MinuteSpan,
     eligible: &mut Vec<bool>,
     failed: &mut Vec<usize>,
 ) {
     eligible.clear();
-    eligible.resize(settings.participants.len(), false);
+    eligible.resize(settings.core.participants.len(), false);
     failed.clear();
     for &index in &settings.reported {
-        let participant = &settings.participants[index];
+        let participant = &settings.core.participants[index];
         if is_participant_eligible(participant, start, own) {
             eligible[index] = true;
         } else {
@@ -413,7 +413,7 @@ pub(crate) fn start_eligibility(
 /// ineligible, in the order it recorded them — which is ascending participant ID
 /// order, the order an exclusion reports.
 pub(crate) fn exclusion_reasons(
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     start: Instant,
     own: &MinuteSpan,
     failed: &[usize],
@@ -423,7 +423,7 @@ pub(crate) fn exclusion_reasons(
     for &index in failed {
         scratch.clear();
         let still_fails = failing_reasons(
-            &settings.participants[index],
+            &settings.core.participants[index],
             start,
             own,
             Wanted::First,
@@ -440,7 +440,7 @@ pub(crate) fn exclusion_reasons(
 }
 
 /// Whether some term holds fewer eligible hosts than it needs.
-pub(crate) fn any_term_short(settings: &Settings<'_>, eligible: &[bool]) -> bool {
+pub(crate) fn any_term_short(settings: &SearchSettings<'_>, eligible: &[bool]) -> bool {
     settings.terms.iter().any(|term| {
         term.hosts
             .iter()
@@ -452,7 +452,10 @@ pub(crate) fn any_term_short(settings: &Settings<'_>, eligible: &[bool]) -> bool
 }
 
 /// Each term's eligible hosts at one start, ascending by ID.
-pub(crate) fn eligible_per_term(settings: &Settings<'_>, eligible: &[bool]) -> Vec<Vec<String>> {
+pub(crate) fn eligible_per_term(
+    settings: &SearchSettings<'_>,
+    eligible: &[bool],
+) -> Vec<Vec<String>> {
     settings
         .terms
         .iter()
@@ -460,7 +463,7 @@ pub(crate) fn eligible_per_term(settings: &Settings<'_>, eligible: &[bool]) -> V
             term.hosts
                 .iter()
                 .filter(|index| eligible[**index])
-                .map(|index| settings.participants[*index].participant.id.clone())
+                .map(|index| settings.core.participants[*index].participant.id.clone())
                 .collect()
         })
         .collect()
@@ -539,7 +542,7 @@ impl ShapeAnswer {
 
 impl MatchingCache {
     /// Whether `eligible` matches the cached shape without allocating.
-    fn matches_shape(&self, settings: &Settings<'_>, eligible: &[bool]) -> bool {
+    fn matches_shape(&self, settings: &SearchSettings<'_>, eligible: &[bool]) -> bool {
         self.known
             && self.shape.slots == settings.slots
             && self.shape.hosts.len() == settings.terms.len()
@@ -565,10 +568,10 @@ impl MatchingCache {
 
     /// Points the cache at the shape `eligible` describes, discarding the previous
     /// answer when it differs.
-    fn load(&mut self, settings: &Settings<'_>, eligible: &[bool]) -> &mut Shape {
+    fn load(&mut self, settings: &SearchSettings<'_>, eligible: &[bool]) -> &mut Shape {
         debug_assert_eq!(
             eligible.len(),
-            settings.participants.len(),
+            settings.core.participants.len(),
             "eligibility is judged for every participant the settings carry"
         );
         if !self.matches_shape(settings, eligible) {
@@ -604,7 +607,7 @@ impl MatchingCache {
     /// assignment — and there is no solve to reuse, so that read is not keyed.
     pub(crate) fn assignment_at(
         &mut self,
-        settings: &Settings<'_>,
+        settings: &SearchSettings<'_>,
         eligible: &[bool],
     ) -> Option<Vec<Vec<String>>> {
         if settings.terms_disjoint {
@@ -633,7 +636,7 @@ impl MatchingCache {
     /// A disjoint requirement answers this with the same scan the caller already
     /// made, so it is not keyed either: building the shape to key it on would cost
     /// an allocation per start to save that scan.
-    pub(crate) fn can_fill(&mut self, settings: &Settings<'_>, eligible: &[bool]) -> bool {
+    pub(crate) fn can_fill(&mut self, settings: &SearchSettings<'_>, eligible: &[bool]) -> bool {
         if settings.terms_disjoint {
             return !any_term_short(settings, eligible);
         }
@@ -655,7 +658,10 @@ impl MatchingCache {
 
 /// Each term's choices when no participant fills two terms: its heaviest eligible
 /// hosts, reported in ascending participant ID order.
-fn disjoint_assignment(settings: &Settings<'_>, eligible: &[bool]) -> Option<Vec<Vec<String>>> {
+fn disjoint_assignment(
+    settings: &SearchSettings<'_>,
+    eligible: &[bool],
+) -> Option<Vec<Vec<String>>> {
     settings
         .terms
         .iter()
@@ -672,15 +678,15 @@ fn disjoint_assignment(settings: &Settings<'_>, eligible: &[bool]) -> Option<Vec
             }
             // Output within a term is in ascending participant ID order.
             chosen.sort_by(|left, right| {
-                settings.participants[*left]
+                settings.core.participants[*left]
                     .participant
                     .id
-                    .cmp(&settings.participants[*right].participant.id)
+                    .cmp(&settings.core.participants[*right].participant.id)
             });
             Some(
                 chosen
                     .into_iter()
-                    .map(|index| settings.participants[index].participant.id.clone())
+                    .map(|index| settings.core.participants[index].participant.id.clone())
                     .collect(),
             )
         })
@@ -690,7 +696,7 @@ fn disjoint_assignment(settings: &Settings<'_>, eligible: &[bool]) -> Option<Vec
 /// Each term's eligible hosts as matching candidates, in the order the matcher
 /// ranks them.
 fn candidates_of<'a>(
-    settings: &'a Settings<'_>,
+    settings: &'a SearchSettings<'_>,
     hosts: &'a [Vec<usize>],
 ) -> Vec<Vec<matching::Candidate<'a>>> {
     hosts
@@ -698,7 +704,7 @@ fn candidates_of<'a>(
         .map(|term| {
             term.iter()
                 .map(|index| matching::Candidate {
-                    id: settings.participants[*index].participant.id.as_str(),
+                    id: settings.core.participants[*index].participant.id.as_str(),
                     weight: settings.weights[*index],
                 })
                 .collect()
@@ -708,7 +714,7 @@ fn candidates_of<'a>(
 
 /// The matching terms over borrowed candidate lists.
 fn terms<'a>(
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     candidates: &'a [Vec<matching::Candidate<'a>>],
 ) -> Vec<matching::Term<'a>> {
     settings

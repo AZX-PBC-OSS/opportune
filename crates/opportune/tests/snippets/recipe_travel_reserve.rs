@@ -85,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // Confirming it at booking time preserves the holds.
-    let confirmed = engine.check_slot(&request, &offer.to_proposal())?;
+    let confirmed = engine.check_slot(&request.to_slot_check(offer.to_proposal()))?;
     assert!(confirmed.valid);
     assert_eq!(confirmed.reserve.iter().collect::<Vec<_>>(), offer.reserve());
 
@@ -97,7 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["bob".to_owned()]],
         }],
     };
-    let refused = engine.check_slot(&request, &too_soon)?;
+    let refused = engine.check_slot(&request.to_slot_check(too_soon))?;
     assert!(!refused.valid);
     let reason = refused.reasons.first().ok_or("the slot fails for a reason")?;
     assert_eq!(reason.code, ReasonCode::Blocked);

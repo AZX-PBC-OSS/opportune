@@ -103,7 +103,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["alice".to_owned()], vec!["bob".to_owned()]],
         }],
     };
-    let check = engine.check_slot(&request, &proposal)?;
+    let check = engine.check_slot(&request.to_slot_check(proposal))?;
     assert!(!check.valid);
     assert!(check.reasons.iter().any(|reason| {
         reason.participant.as_deref() == Some("bob")

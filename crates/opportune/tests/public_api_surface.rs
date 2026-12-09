@@ -10,7 +10,7 @@
 
 use opportune::model::{
     CapPer, CapPeriod, Goal, Part, Participant, Requirement, Role, Rule, RuleKind, SCHEMA_VERSION,
-    Selector, Span, StatusPolicy, Tag, Term, Travel,
+    Selector, SlotCheckGoal, SlotCheckRequest, Span, StatusPolicy, Tag, Term, Travel,
 };
 use opportune::presets;
 use opportune::reasons::{Reason, ReasonCode, ReasonParams};
@@ -56,6 +56,8 @@ fn the_public_types_carry_the_traits_an_embedding_service_needs() {
 
     send_sync_clone::<Engine>();
     send_sync_clone::<TimeZoneDatabase>();
+    send_sync_clone::<SlotCheckGoal>();
+    send_sync_clone::<SlotCheckRequest>();
     error::<Error>();
     error::<TimeError>();
 }

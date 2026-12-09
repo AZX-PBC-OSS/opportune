@@ -1072,7 +1072,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     // Confirming it at booking time preserves the holds.
-    let confirmed = engine.check_slot(&request, &offer.to_proposal())?;
+    let confirmed = engine.check_slot(&request.to_slot_check(offer.to_proposal()))?;
     assert!(confirmed.valid);
     assert_eq!(confirmed.reserve.iter().collect::<Vec<_>>(), offer.reserve());
 
@@ -1084,7 +1084,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["bob".to_owned()]],
         }],
     };
-    let refused = engine.check_slot(&request, &too_soon)?;
+    let refused = engine.check_slot(&request.to_slot_check(too_soon))?;
     assert!(!refused.valid);
     let reason = refused.reasons.first().ok_or("the slot fails for a reason")?;
     assert_eq!(reason.code, ReasonCode::Blocked);
@@ -2422,7 +2422,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ],
         }],
     };
-    let refused = engine.check_slot(&at_capacity, &keep_cy)?;
+    let refused = engine.check_slot(&at_capacity.to_slot_check(keep_cy))?;
     assert!(!refused.valid);
     let capped = refused
         .reasons
@@ -2440,7 +2440,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(starts(&after.offers), [utc((2027, 6, 15), (11, 0))]);
     assert_eq!(after.offers[0].events[0].eligible[1], ["ana", "bo", "cy"]);
     assert_eq!(after.offers[0].assigned_hosts(), ["dana", "ana", "cy"]);
-    let confirmed = engine.check_slot(&moving, &after.offers[0].to_proposal())?;
+    let confirmed = engine
+        .check_slot(&moving.to_slot_check(after.offers[0].to_proposal()))?;
     assert!(confirmed.valid);
     assert!(confirmed.reasons.is_empty());
     Ok(())
@@ -2984,7 +2985,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assignment: vec![vec!["alice".to_owned()], vec!["bob".to_owned()]],
         }],
     };
-    let check = engine.check_slot(&request, &proposal)?;
+    let check = engine.check_slot(&request.to_slot_check(proposal))?;
     assert!(!check.valid);
     assert!(check.reasons.iter().any(|reason| {
         reason.participant.as_deref() == Some("bob")

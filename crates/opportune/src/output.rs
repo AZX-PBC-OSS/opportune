@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use crate::Engine;
 use crate::error::{Diagnostic, Error};
 use crate::eval::{
-    MatchingCache, Settings, Wanted, any_term_short, eligible_per_term, exclusion_reasons,
-    failing_reasons, start_eligibility,
+    CoreSettings, MatchingCache, SearchSettings, Wanted, any_term_short, eligible_per_term,
+    exclusion_reasons, failing_reasons, start_eligibility,
 };
 use crate::intervals::Span as MinuteSpan;
 use crate::model::{
@@ -30,7 +30,7 @@ use crate::time::{Date, Instant};
 pub(crate) fn response(
     engine: &Engine,
     request: &crate::model::Request,
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     cursor_from: Option<Instant>,
     warnings: Vec<Diagnostic>,
 ) -> Result<Response, Error> {
@@ -55,7 +55,7 @@ pub(crate) fn response(
     // are the same, which is what a run of unchanged calendars produces.
     let mut matching = MatchingCache::default();
 
-    let duration = settings.part.duration.minutes();
+    let duration = settings.core.part.duration.minutes();
     for start in &settings.candidates {
         // The booking's own span is the same for every participant, so it is
         // built once per start rather than once per participant per start.
@@ -65,7 +65,11 @@ pub(crate) fn response(
         // take the start.
         start_eligibility(settings, *start, &own, &mut eligible, &mut failed);
         let short = any_term_short(settings, &eligible);
-        let attendee_blocked = settings.attendees.iter().any(|index| !eligible[*index]);
+        let attendee_blocked = settings
+            .core
+            .attendees
+            .iter()
+            .any(|index| !eligible[*index]);
         // Pre-cursor starts are already answered, but the answer is window-wide:
         // they take the same branches as every other start, so a fillable one no
         // attendee blocks counts toward the date counts and is simply not offered
@@ -98,8 +102,8 @@ pub(crate) fn response(
             }
             if let Some(assignment) = assignment {
                 let assigned: Vec<&str> = assignment.iter().flatten().map(String::as_str).collect();
-                let flags = calendar_flags(settings, &assigned);
-                let reserve = travel_reserve(settings, *start, &assigned)?;
+                let flags = calendar_flags(&settings.core, &assigned);
+                let reserve = travel_reserve(&settings.core, *start, &assigned)?;
                 let eligible_hosts = eligible_per_term(settings, &eligible);
                 let event = offer_event(settings, *start, eligible_hosts, assignment, reserve)?;
                 offers.push(Offer {
@@ -144,7 +148,7 @@ pub(crate) fn response(
         reason_count = reason_count.saturating_add(reasons.len());
         excluded.push(Excluded {
             start: *start,
-            part: settings.part.id.clone(),
+            part: settings.core.part.id.clone(),
             reasons,
         });
     }
@@ -196,7 +200,7 @@ pub(crate) fn response(
 /// rejects as out of range before the booking reaches this stage.
 pub(crate) fn slot_check(
     engine: &Engine,
-    settings: &Settings<'_>,
+    settings: &CoreSettings<'_>,
     start: Instant,
     assignment: &[&str],
     warnings: Vec<Diagnostic>,
@@ -229,7 +233,7 @@ pub(crate) fn slot_check(
             return Err(Error::malformed_proposal(
                 "proposal_host_unknown",
                 format!("the request carries no participant `{id}`"),
-                "/events".to_owned(),
+                "/proposal/events".to_owned(),
             ));
         };
         scratch.clear();
@@ -257,7 +261,7 @@ fn meta(engine: &Engine) -> crate::model::Meta {
 
 /// The flags an assignment carries: `calendar_unknown` when an assigned host has
 /// no calendar, so their availability is unknown.
-fn calendar_flags(settings: &Settings<'_>, assigned: &[&str]) -> Vec<OfferFlag> {
+fn calendar_flags(settings: &CoreSettings<'_>, assigned: &[&str]) -> Vec<OfferFlag> {
     if settings.unknown_calendars.is_empty() {
         return Vec::new();
     }
@@ -288,7 +292,7 @@ fn calendar_flags(settings: &Settings<'_>, assigned: &[&str]) -> Vec<OfferFlag> 
 /// Returns the [`crate::time::TimeError`] of an occupied range that has no
 /// representable instant at either edge.
 fn travel_reserve(
-    settings: &Settings<'_>,
+    settings: &CoreSettings<'_>,
     start: Instant,
     assigned: &[&str],
 ) -> Result<Vec<ReserveSpan>, Error> {
@@ -335,18 +339,18 @@ fn travel_reserve(
 /// One offer's event: its span, the eligible hosts per term, the chosen
 /// assignment and the travel to reserve.
 fn offer_event(
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     start: Instant,
     eligible: Vec<Vec<String>>,
     assignment: Vec<Vec<String>>,
     reserve: Vec<ReserveSpan>,
 ) -> Result<OfferEvent, Error> {
-    let end = Instant::from_minutes(start.minutes() + settings.part.duration.minutes())?;
+    let end = Instant::from_minutes(start.minutes() + settings.core.part.duration.minutes())?;
     Ok(OfferEvent {
-        part: settings.part.id.clone(),
+        part: settings.core.part.id.clone(),
         start,
         end,
-        event_date: settings.event_date(start),
+        event_date: settings.core.event_date(start),
         display_date: settings.display_date(start),
         eligible,
         assignment,
@@ -368,7 +372,7 @@ fn offer_event(
 /// the whole window, and a local date that no instant falls on — one skipped by
 /// crossing the date line — is left out.
 fn date_counts(
-    settings: &Settings<'_>,
+    settings: &SearchSettings<'_>,
     starts: &[Instant],
 ) -> Result<Vec<crate::model::DateCount>, Error> {
     let mut by_date: BTreeMap<Date, usize> = BTreeMap::new();
@@ -390,4 +394,44 @@ fn date_counts(
         date = date.plus_days(1)?;
     }
     Ok(counts)
+}
+
+#[cfg(all(test, feature = "bundled-tzdb"))]
+mod tests {
+    use crate::Engine;
+    use crate::model::{Participant, Proposal, Requirement, SlotCheckGoal, SlotCheckRequest, Term};
+    use crate::time::{Duration, Instant, ZoneName};
+
+    /// The evaluation stage refuses an assignment naming a participant the
+    /// settings do not carry, rather than publishing a booking nobody takes.
+    /// Proposal validation rejects that shape first through
+    /// [`crate::Engine::check_slot`], so the guard is exercised here directly and
+    /// pinned to the proposal pointer a caller acts on.
+    #[test]
+    fn slot_check_points_an_unknown_assigned_host_at_the_proposal() {
+        let engine = Engine::builder()
+            .build()
+            .expect("the bundled database builds");
+        let zone = ZoneName::utc();
+        let request = SlotCheckRequest::new(
+            Instant::MIN,
+            SlotCheckGoal::single(
+                zone.clone(),
+                Duration::from_minutes(30),
+                Requirement::new(vec![Term::person("ana")]),
+            ),
+            Proposal::single("main", Instant::MIN, vec![vec!["ana".to_owned()]]),
+        )
+        .with_participants(vec![
+            Participant::new("ana", zone).with_calendar(Vec::new()),
+        ]);
+
+        let settings =
+            crate::eval::slot_settings_resolved(&engine, request.eval_input(), Instant::MIN, None)
+                .expect("the request resolves");
+        let err = super::slot_check(&engine, &settings, Instant::MIN, &["ghost"], Vec::new())
+            .expect_err("the assignment names no participant");
+        assert_eq!(err.code(), "proposal_host_unknown");
+        assert_eq!(err.path(), Some("/proposal/events"));
+    }
 }

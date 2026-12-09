@@ -28,7 +28,7 @@ pub(crate) use allowed::{FixedMinutes, WindowContext};
 use crate::Engine;
 use crate::error::Error;
 use crate::intervals::{IntervalSet, Span as MinuteSpan};
-use crate::model::{Goal, LeadTimeMax, Part, Participant};
+use crate::model::{EvalInput, Goal, LeadTimeMax, Part, Participant};
 use crate::rest::RestMemo;
 use crate::rules::{Applicable, RuleMatcher};
 use crate::tags::Role;
@@ -53,20 +53,41 @@ pub(crate) struct PreResolved<'a> {
     pub(crate) lead_bounds: BTreeMap<usize, StartBound>,
 }
 
-/// Everything the pipeline needs, resolved once per request.
-pub(crate) struct Settings<'a> {
+/// Everything confirmation and evaluation share, resolved once per request.
+pub(crate) struct CoreSettings<'a> {
     pub(crate) part: &'a Part,
+    /// The goal's event zone, resolved once per request.
+    pub(crate) event: Zone,
+    pub(crate) participants: Vec<ParticipantSettings<'a>>,
+    /// The attendees' participant indices, ascending by ID.
+    pub(crate) attendees: Vec<usize>,
+    /// Participant IDs whose calendar was not supplied, so `calendar_flags`
+    /// avoids scanning all participants per offer.
+    pub(crate) unknown_calendars: BTreeSet<&'a str>,
+    /// Whether the booking requires non-zero travel for any participant, so
+    /// `travel_reserve` returns immediately when no travel applies.
+    pub(crate) has_any_travel: bool,
+}
+
+impl CoreSettings<'_> {
+    /// The civil date `start` falls on in the event zone.
+    pub(crate) fn event_date(&self, start: Instant) -> Date {
+        self.event.zoned(start).date()
+    }
+}
+
+/// Everything a search needs on top of the confirmation core: the zone offers are
+/// grouped by date in, the search window, the candidate starts, the resolved
+/// requirement and the assignment weights.
+pub(crate) struct SearchSettings<'a> {
+    pub(crate) core: CoreSettings<'a>,
     /// The zone offers are grouped by date in, which is `goal.zone` unless the
     /// goal names another one.
     pub(crate) display: Zone,
-    /// The goal's event zone, resolved once per request beside `display` so an
-    /// offer's date in either zone costs no further database lookup.
-    pub(crate) event: Zone,
     /// The search window: which starts a search considers, and whose local dates
     /// the response reports.
     pub(crate) window: crate::model::Span,
     pub(crate) candidates: Vec<Instant>,
-    pub(crate) participants: Vec<ParticipantSettings<'a>>,
     /// The requirement's terms, in request order, each with the participant
     /// indices that can fill it, ascending by ID.
     pub(crate) terms: Vec<ResolvedTerm>,
@@ -77,28 +98,15 @@ pub(crate) struct Settings<'a> {
     /// assignment can use, and so the most of each term's ranked hosts that
     /// matter.
     pub(crate) slots: usize,
-    /// The attendees' participant indices, ascending by ID.
-    pub(crate) attendees: Vec<usize>,
     /// Every participant an offer and its explanation depend on: the attendees
     /// and the hosts at least one term selects, ascending by ID.
     pub(crate) reported: Vec<usize>,
     /// Each participant's assignment weight, by the same index as
-    /// `participants`.
+    /// `core.participants`.
     pub(crate) weights: Vec<i32>,
-    /// Participant IDs whose calendar was not supplied, so `calendar_flags`
-    /// avoids scanning all participants per offer.
-    pub(crate) unknown_calendars: BTreeSet<&'a str>,
-    /// Whether the booking requires non-zero travel for any participant, so
-    /// `travel_reserve` returns immediately when no travel applies.
-    pub(crate) has_any_travel: bool,
 }
 
-impl Settings<'_> {
-    /// The civil date `start` falls on in the event zone.
-    pub(crate) fn event_date(&self, start: Instant) -> Date {
-        self.event.zoned(start).date()
-    }
-
+impl SearchSettings<'_> {
     /// The civil date `start` falls on in the display zone.
     ///
     /// The date counts and an offer's `display_date` are both this reading, so a
@@ -216,25 +224,26 @@ impl ParticipantSettings<'_> {
 /// bounds validation already resolved.
 ///
 /// # Errors
-/// Returns the failures [`settings`] documents.
+/// Returns the failures [`core_settings`] documents, and [`Error::PartCount`]
+/// for a goal that does not have exactly one part.
 pub(crate) fn search_settings_resolved<'a>(
     engine: &Engine,
     request: &'a crate::model::Request,
     candidates: Vec<Instant>,
     pre: Option<PreResolved<'a>>,
-) -> Result<Settings<'a>, Error> {
-    let Some(part) = request.goal.part() else {
+) -> Result<SearchSettings<'a>, Error> {
+    let input = request.eval_input();
+    let Some(part) = input.part() else {
         return Err(Error::PartCount {
-            parts: request.goal.parts.len(),
+            parts: input.parts.len(),
         });
     };
     let judged = padded_range(&request.goal, part)?;
     let window = request.goal.search_window;
     let last_start = Instant::from_minutes(window.end().minutes() - 1).unwrap_or(window.start());
-    settings(
+    let core = core_settings(
         engine,
-        request,
-        candidates,
+        input,
         judged,
         Some(window),
         (window.start(), last_start),
@@ -243,46 +252,66 @@ pub(crate) fn search_settings_resolved<'a>(
         // horizon past its end allows every one of them.
         Some(window.end()),
         pre,
-    )
+    )?;
+    let display = engine
+        .time_zone_database()
+        .zone(request.goal.display_zone.as_str())?;
+    let weights: Vec<i32> = request
+        .participants
+        .iter()
+        .map(|participant| request.weight(&participant.id))
+        .collect();
+    let resolved = requirement_terms(core.part, &core.participants, &weights);
+    let reported = reported_participants(&core.participants, &core.attendees, &resolved.terms);
+    Ok(SearchSettings {
+        core,
+        display,
+        window,
+        candidates,
+        terms: resolved.terms,
+        terms_disjoint: resolved.disjoint,
+        slots: resolved.slots,
+        reported,
+        weights,
+    })
 }
 
 /// Resolves a single proposed booking, judging the booking's own range rather
 /// than the search window, which `check_slot` ignores.
 ///
 /// # Errors
-/// Returns the failures [`settings`] documents, and [`Error::PartCount`] for a
+/// Returns the failures [`core_settings`] documents, and [`Error::PartCount`] for a
 /// goal that does not have exactly one part.
 #[cfg(all(test, feature = "bundled-tzdb"))]
 pub(crate) fn slot_settings<'a>(
     engine: &Engine,
     request: &'a crate::model::Request,
     start: Instant,
-) -> Result<Settings<'a>, Error> {
-    slot_settings_resolved(engine, request, start, None)
+) -> Result<CoreSettings<'a>, Error> {
+    slot_settings_resolved(engine, request.eval_input(), start, None)
 }
 
 /// Resolves a single proposed booking, reusing the calendars, schedules,
 /// selected rules and lead bounds validation already resolved.
 ///
 /// # Errors
-/// Returns the failures [`settings`] documents, and [`Error::PartCount`] for a
+/// Returns the failures [`core_settings`] documents, and [`Error::PartCount`] for a
 /// goal that does not have exactly one part.
 pub(crate) fn slot_settings_resolved<'a>(
     engine: &Engine,
-    request: &'a crate::model::Request,
+    input: EvalInput<'a>,
     start: Instant,
     pre: Option<PreResolved<'a>>,
-) -> Result<Settings<'a>, Error> {
-    let Some(part) = request.goal.part() else {
+) -> Result<CoreSettings<'a>, Error> {
+    let Some(part) = input.part() else {
         return Err(Error::PartCount {
-            parts: request.goal.parts.len(),
+            parts: input.parts.len(),
         });
     };
     let judged = booking_range(part, start)?;
-    settings(
+    core_settings(
         engine,
-        request,
-        vec![start],
+        input,
         judged,
         None,
         (start, start),
@@ -294,8 +323,8 @@ pub(crate) fn slot_settings_resolved<'a>(
     )
 }
 
-/// Resolves a request into the settings the pipeline reads, with candidate starts
-/// supplied by the caller and allowed and blocked time built over `judged`.
+/// Resolves the confirmation core: the shared request fields, the judged range,
+/// the event zone, and every participant's rules, windows and caps.
 ///
 /// A search judges its padded search window; `check_slot` judges the proposed
 /// booking, because it ignores the search window. `cap_blocked_over` names the
@@ -310,30 +339,30 @@ pub(crate) fn slot_settings_resolved<'a>(
 ///
 /// # Errors
 /// Returns an [`Error::Time`] failure when a zone, period or calendar cannot be
-/// resolved — all of which `validate` reports first.
+/// resolved, all of which `validate` reports first.
+// Each argument is one request-scoped choice a search and a confirmation make
+// differently; bundling them would add a type with no other use.
 #[allow(clippy::too_many_arguments)]
-fn settings<'a>(
+fn core_settings<'a>(
     engine: &Engine,
-    request: &'a crate::model::Request,
-    candidates: Vec<Instant>,
+    input: EvalInput<'a>,
     judged: MinuteSpan,
     cap_blocked_over: Option<crate::model::Span>,
     target_starts: (Instant, Instant),
     keep_per_rule: bool,
     horizon_end: Option<Instant>,
     pre: Option<PreResolved<'a>>,
-) -> Result<Settings<'a>, Error> {
-    let Some(part) = request.goal.part() else {
+) -> Result<CoreSettings<'a>, Error> {
+    let Some(part) = input.part() else {
         // `validate` reports this first; evaluation still refuses rather than
         // guessing which part was meant.
         return Err(Error::PartCount {
-            parts: request.goal.parts.len(),
+            parts: input.parts.len(),
         });
     };
 
     let db = engine.time_zone_database();
-    let event = db.zone(request.goal.zone.as_str())?;
-    let display = db.zone(request.goal.display_zone.as_str())?;
+    let event = db.zone(input.zone.as_str())?;
     let (calendars, mut pre_schedules, mut pre_rules, lead_bounds) = match pre {
         Some(pre) => (
             pre.calendars,
@@ -341,41 +370,39 @@ fn settings<'a>(
             Some(pre.rules.into_iter()),
             pre.lead_bounds,
         ),
-        None => (resolve_calendars(db, request)?, None, None, BTreeMap::new()),
+        None => (resolve_calendars(db, input)?, None, None, BTreeMap::new()),
     };
 
-    let mut participants = Vec::with_capacity(request.participants.len());
-    let mut weights = Vec::with_capacity(request.participants.len());
+    let mut participants = Vec::with_capacity(input.participants.len());
     let mut attendees = Vec::new();
     let mut unknown_calendars = BTreeSet::new();
     // The booking half of every rule's applicability is decided once here, and
     // every participant's `who` is matched against a selector prepared for repeated
     // matching, so a request's cost follows its rules rather than its
     // rules times its participants.
-    let matcher = RuleMatcher::new(&request.rules, &part.tags);
+    let matcher = RuleMatcher::new(input.rules, &part.tags);
     let mut shared = Shared {
         db,
-        request,
+        input,
         part,
         event: &event,
         judged,
         keep_per_rule,
         calendars: &calendars,
-        excluded: crate::exclude::ExcludedKeys::new(request),
+        excluded: crate::exclude::ExcludedKeys::new(input),
         fixed_minutes: FixedMinutes::default(),
         rest_memo: RestMemo::default(),
         lead_bounds,
         matcher,
         horizon_end,
     };
-    for (index, participant) in request.participants.iter().enumerate() {
+    for (index, participant) in input.participants.iter().enumerate() {
         if participant.role == Role::Attendee {
             attendees.push(index);
         }
         if participant.calendar.is_none() {
             unknown_calendars.insert(participant.id.as_str());
         }
-        weights.push(request.weight(&participant.id));
         let schedule = match pre_schedules.as_mut().and_then(Iterator::next) {
             Some(schedule) => schedule,
             None => resolve_schedule(db, participant)?,
@@ -391,7 +418,7 @@ fn settings<'a>(
     // Caps read every participant's zone to bucket events and this booking, so
     // they are built once for the whole request rather than per participant.
     crate::caps::populate_caps(
-        request,
+        input,
         part,
         &event,
         db,
@@ -408,23 +435,13 @@ fn settings<'a>(
             .cmp(&participants[*right].participant.id)
     });
 
-    let resolved = requirement_terms(part, &participants, &weights);
-    let reported = reported_participants(&participants, &attendees, &resolved.terms);
     let has_any_travel = part_has_travel(part);
 
-    Ok(Settings {
+    Ok(CoreSettings {
         part,
-        display,
         event,
-        window: request.goal.search_window,
-        candidates,
         participants,
-        terms: resolved.terms,
-        terms_disjoint: resolved.disjoint,
-        slots: resolved.slots,
         attendees,
-        reported,
-        weights,
         unknown_calendars,
         has_any_travel,
     })
@@ -544,7 +561,7 @@ fn requirement_terms(
 /// signature about the participant it answers for.
 struct Shared<'a, 's> {
     db: &'s TimeZoneDatabase,
-    request: &'a crate::model::Request,
+    input: EvalInput<'a>,
     part: &'a Part,
     event: &'s Zone,
     judged: MinuteSpan,
@@ -578,7 +595,7 @@ fn participant_settings<'a>(
 ) -> Result<ParticipantSettings<'a>, Error> {
     let Shared {
         db,
-        request,
+        input,
         part,
         event,
         judged,
@@ -640,14 +657,14 @@ fn participant_settings<'a>(
         &date_jumps,
     );
     let lead_bound = strictest_bound(
-        request.now,
+        input.now,
         calendars,
         &rules,
         event,
         lead_bounds,
         horizon_end,
     )?;
-    let lead_min_at = request.now.minutes() + rules.lead_min.minutes();
+    let lead_min_at = input.now.minutes() + rules.lead_min.minutes();
     Ok(ParticipantSettings {
         participant,
         rules,
@@ -796,10 +813,10 @@ pub(crate) fn resolve_lead_bound(
 /// carry, or one that cannot be a working calendar.
 pub(crate) fn resolve_calendars(
     db: &TimeZoneDatabase,
-    request: &crate::model::Request,
+    input: EvalInput<'_>,
 ) -> Result<BTreeMap<String, WorkingCalendar>, Error> {
     let mut calendars = BTreeMap::new();
-    for (name, spec) in &request.calendars {
+    for (name, spec) in input.calendars {
         calendars.insert(
             name.clone(),
             WorkingCalendar::new(

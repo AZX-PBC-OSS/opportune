@@ -151,7 +151,7 @@ fn an_extreme_booking_duration_is_rejected_by_every_entry_point() {
         );
         assert_eq!(
             engine
-                .check_slot(&request, &proposal(utc(2027, 6, 14, 9, 0)))
+                .check_slot(&request.to_slot_check(proposal(utc(2027, 6, 14, 9, 0))))
                 .unwrap_err()
                 .code(),
             "invalid_request",
@@ -231,7 +231,7 @@ fn an_extreme_clearance_duration_is_rejected_where_it_was_written() {
     );
     assert_eq!(
         engine
-            .check_slot(&request, &proposal(utc(2027, 6, 14, 9, 0)))
+            .check_slot(&request.to_slot_check(proposal(utc(2027, 6, 14, 9, 0))))
             .unwrap_err()
             .code(),
         "invalid_request"
@@ -579,7 +579,7 @@ fn a_booking_the_model_cannot_describe_is_never_offered() {
         .first()
         .expect("the describable start is offered");
     let check = engine
-        .check_slot(&request, &offer.to_proposal())
+        .check_slot(&request.to_slot_check(offer.to_proposal()))
         .expect("the offer confirms");
     assert!(check.valid, "{:?}", check.reasons);
 }
@@ -1239,7 +1239,7 @@ fn the_zone_period_cap_is_enforced_by_every_entry_point() {
 
     let proposed = proposal(utc(2027, 6, 14, 9, 0));
     let error = engine
-        .check_slot(&request, &proposed)
+        .check_slot(&request.to_slot_check(proposed))
         .expect_err("a confirmation is refused by the same cap");
     let Error::InvalidRequest { errors, .. } = error else {
         panic!("the cap is a rejected request, not a malformed proposal");

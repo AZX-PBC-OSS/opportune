@@ -145,16 +145,13 @@ fn confirm_every_start(
     for offer in &response.offers {
         let event = &offer.events[0];
         let check = engine
-            .check_slot(
-                request,
-                &Proposal {
-                    events: vec![ProposalEvent {
-                        part: event.part.clone(),
-                        start: event.start,
-                        assignment: event.assignment.clone(),
-                    }],
-                },
-            )
+            .check_slot(&request.to_slot_check(Proposal {
+                events: vec![ProposalEvent {
+                    part: event.part.clone(),
+                    start: event.start,
+                    assignment: event.assignment.clone(),
+                }],
+            }))
             .unwrap();
         assert!(
             check.valid,
@@ -174,16 +171,13 @@ fn confirm_every_start(
     let mut exclusions = 0;
     for excluded in &response.excluded {
         let check = engine
-            .check_slot(
-                request,
-                &Proposal {
-                    events: vec![ProposalEvent {
-                        part: "main".to_owned(),
-                        start: excluded.start,
-                        assignment: vec![vec!["rich".to_owned()]],
-                    }],
-                },
-            )
+            .check_slot(&request.to_slot_check(Proposal {
+                events: vec![ProposalEvent {
+                    part: "main".to_owned(),
+                    start: excluded.start,
+                    assignment: vec![vec!["rich".to_owned()]],
+                }],
+            }))
             .unwrap();
         assert!(
             !check.valid,
@@ -295,10 +289,10 @@ fn assignment(start: Instant, hosts: &[&str]) -> Proposal {
 /// pointer the caller acts on.
 fn out_of_range(engine: &Engine, request: &Request, proposal: &Proposal) -> opportune::Error {
     let err = engine
-        .check_slot(request, proposal)
+        .check_slot(&request.to_slot_check(proposal.clone()))
         .expect_err("the occupied range is not representable");
     assert_eq!(err.code(), "proposal_out_of_range");
-    assert_eq!(err.path(), Some("/events/0/start"));
+    assert_eq!(err.path(), Some("/proposal/events/0/start"));
     err
 }
 
@@ -323,7 +317,7 @@ fn a_booking_that_ends_at_the_last_supported_instant_is_offered_and_confirms() {
         .expect("the last representable start is offered");
     assert_eq!(offer.end(), Some(Instant::MAX));
     let check = engine
-        .check_slot(&request, &assignment(start, &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert!(check.reserve.is_empty(), "no travel to hold");
@@ -400,7 +394,7 @@ fn travel_that_ends_at_the_last_supported_instant_is_reserved_and_one_minute_mor
         vec![span(end, Instant::MAX)]
     );
     let check = engine
-        .check_slot(&request, &assignment(start, &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert_eq!(check.reserve, offer.events[0].reserve);
@@ -444,7 +438,7 @@ fn travel_before_the_first_supported_instant_is_rejected() {
     );
     assert!(
         engine
-            .check_slot(&request, &assignment(Instant::MIN, &["rich"]))
+            .check_slot(&request.to_slot_check(assignment(Instant::MIN, &["rich"])))
             .unwrap()
             .valid
     );
@@ -508,7 +502,7 @@ fn an_unassigned_hosts_travel_bounds_the_search_and_the_confirmation() {
 
     // The host the request actually assigns needs no travel, so its booking fits.
     let check = engine
-        .check_slot(&request, &assignment(start, &["primary"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["primary"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert!(check.reserve.is_empty());
@@ -594,7 +588,7 @@ fn an_attendees_travel_is_included_whatever_host_is_assigned() {
         )]
     );
     let check = engine
-        .check_slot(&request, &assignment(start, &["primary"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["primary"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert_eq!(check.reserve, offer.events[0].reserve);
@@ -645,7 +639,7 @@ fn a_blackout_on_the_last_minute_excludes_the_travel_that_needs_it() {
     assert_eq!(excluded.reasons[0].rule.as_deref(), Some("closed"));
 
     let check = engine
-        .check_slot(&request, &assignment(start, &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(check.reasons[0].code, ReasonCode::Travel);
@@ -737,7 +731,7 @@ fn travel_that_starts_at_the_first_supported_instant_is_reserved_and_one_minute_
         vec![span(Instant::MIN, start)]
     );
     let check = engine
-        .check_slot(&request, &assignment(start, &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(start, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert_eq!(check.reserve, offer.events[0].reserve);
@@ -850,16 +844,13 @@ fn the_grid_path_withholds_what_an_unassigned_hosts_override_cannot_represent() 
     for offer in &response.offers {
         let event = &offer.events[0];
         let check = engine
-            .check_slot(
-                &request,
-                &Proposal {
-                    events: vec![ProposalEvent {
-                        part: event.part.clone(),
-                        start: event.start,
-                        assignment: event.assignment.clone(),
-                    }],
-                },
-            )
+            .check_slot(&request.to_slot_check(Proposal {
+                events: vec![ProposalEvent {
+                    part: event.part.clone(),
+                    start: event.start,
+                    assignment: event.assignment.clone(),
+                }],
+            }))
             .unwrap();
         assert!(
             check.valid,
@@ -878,7 +869,7 @@ fn the_grid_path_withholds_what_an_unassigned_hosts_override_cannot_represent() 
         "the envelope is request-wide: {starts:?}"
     );
     let check = engine
-        .check_slot(&request, &assignment(withheld, &["primary"]))
+        .check_slot(&request.to_slot_check(assignment(withheld, &["primary"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
 }
@@ -964,7 +955,7 @@ fn a_default_every_participant_overrides_away_offers_the_first_supported_instant
         "the unused default withholds nothing: {starts:?}"
     );
     let check = engine
-        .check_slot(&request, &assignment(Instant::MIN, &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(Instant::MIN, &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert!(check.reserve.is_empty());
@@ -997,7 +988,7 @@ fn a_default_every_participant_overrides_away_offers_the_first_supported_instant
     );
     for start in &starts {
         let check = engine
-            .check_slot(&request, &assignment(*start, &["rich"]))
+            .check_slot(&request.to_slot_check(assignment(*start, &["rich"])))
             .unwrap();
         assert!(check.valid, "{start:?}: {:?}", check.reasons);
     }
@@ -1035,7 +1026,7 @@ fn a_default_every_participant_overrides_away_offers_the_last_supported_instant(
         "the unused default withholds nothing: {starts:?}"
     );
     let check = engine
-        .check_slot(&request, &assignment(at(top - 30), &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(at(top - 30), &["rich"])))
         .unwrap();
     assert!(check.valid, "{:?}", check.reasons);
     assert!(check.reserve.is_empty());
@@ -1063,7 +1054,7 @@ fn a_default_every_participant_overrides_away_offers_the_last_supported_instant(
     );
     for start in &starts {
         let check = engine
-            .check_slot(&request, &assignment(*start, &["rich"]))
+            .check_slot(&request.to_slot_check(assignment(*start, &["rich"])))
             .unwrap();
         assert!(check.valid, "{start:?}: {:?}", check.reasons);
     }
@@ -1285,7 +1276,7 @@ fn a_cap_still_decides_a_confirmation_the_search_would_reject() {
 
     // A start on the day the cap is already spent is still excluded.
     let check = engine()
-        .check_slot(&request, &assignment(at(12 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(at(12 * 60), &["rich"])))
         .unwrap();
     assert!(!check.valid);
     assert_eq!(
@@ -1299,7 +1290,7 @@ fn a_cap_still_decides_a_confirmation_the_search_would_reject() {
 
     // A start a day later, where the cap is not spent, is confirmed.
     let check = engine()
-        .check_slot(&request, &assignment(at(24 * 60 + 12 * 60), &["rich"]))
+        .check_slot(&request.to_slot_check(assignment(at(24 * 60 + 12 * 60), &["rich"])))
         .unwrap();
     assert!(
         check.valid,

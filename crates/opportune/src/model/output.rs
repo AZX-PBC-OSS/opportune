@@ -133,7 +133,7 @@ impl Offer {
     /// let offer = engine.find_availability(&request).unwrap().offers[0].clone();
     /// let proposal = offer.to_proposal();
     /// assert_eq!(proposal.events[0].part, "main");
-    /// assert!(engine.check_slot(&request, &proposal).unwrap().valid);
+    /// assert!(engine.check_slot(&request.to_slot_check(proposal)).unwrap().valid);
     /// # }
     /// ```
     #[must_use]
@@ -344,7 +344,7 @@ pub const SCHEMA_VERSION: u32 = 1;
 ///
 /// let engine = Engine::builder().build().unwrap();
 /// let offer = engine.find_availability(&request).unwrap().offers[0].clone();
-/// let check = engine.check_slot(&request, &offer.to_proposal()).unwrap();
+/// let check = engine.check_slot(&request.to_slot_check(offer.to_proposal())).unwrap();
 /// assert!(check.valid);
 /// assert!(check.reasons.is_empty());
 /// # }

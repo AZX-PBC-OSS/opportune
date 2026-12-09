@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::model::Request;
+use crate::model::EvalInput;
 
 /// The event keys a request excludes, as one sorted set.
 ///
@@ -26,10 +26,10 @@ pub(crate) struct ExcludedKeys<'a> {
 }
 
 impl<'a> ExcludedKeys<'a> {
-    /// The event keys `request` excludes.
-    pub(crate) fn new(request: &'a Request) -> Self {
+    /// The event keys `input` excludes.
+    pub(crate) fn new(input: EvalInput<'a>) -> Self {
         Self {
-            keys: request
+            keys: input
                 .exclude_event_keys
                 .iter()
                 .map(String::as_str)
