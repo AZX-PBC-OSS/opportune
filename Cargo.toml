@@ -26,8 +26,8 @@ repository = "https://github.com/AZX-PBC-OSS/opportune"
 # the two feature sets — but not its own `version`: cargo reports a member-level `version`
 # beside `workspace = true` as an unused manifest key and resolves the one declared here.
 [workspace.dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 thiserror = "2.0.21"
 
 # Declared once and inherited by every member through `[lints] workspace = true`, so a crate

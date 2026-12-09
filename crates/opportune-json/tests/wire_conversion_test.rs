@@ -259,8 +259,8 @@ fn travel_directions_default_to_no_travel() {
     assert_eq!(parse_request(&written).unwrap(), request);
 }
 
-/// A travel duration that does not parse fails at the direction it was written,
-/// including inside a participant override.
+/// A travel duration that has the wrong type or does not parse fails at the
+/// direction it was written, including inside a participant override.
 #[test]
 fn a_travel_duration_that_does_not_parse_names_its_direction() {
     let request = |travel: &str| {
@@ -280,6 +280,11 @@ fn a_travel_duration_that_does_not_parse_names_its_direction() {
             "/goal/parts/0/travel/before",
         ),
         (
+            r#"{ "before": 15 }"#,
+            "invalid_type",
+            "/goal/parts/0/travel/before",
+        ),
+        (
             r#"{ "after": "-5m" }"#,
             "duration_invalid",
             "/goal/parts/0/travel/after",
@@ -292,6 +297,11 @@ fn a_travel_duration_that_does_not_parse_names_its_direction() {
         (
             r#"{ "by_participant": { "ana": { "after": "" } } }"#,
             "duration_invalid",
+            "/goal/parts/0/travel/by_participant/ana/after",
+        ),
+        (
+            r#"{ "by_participant": { "ana": { "after": 15 } } }"#,
+            "invalid_type",
             "/goal/parts/0/travel/by_participant/ana/after",
         ),
     ] {

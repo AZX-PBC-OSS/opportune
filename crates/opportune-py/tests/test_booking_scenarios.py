@@ -247,6 +247,23 @@ def test_a_participant_travel_entry_defaults_the_direction_it_omits() -> None:
     assert one_sided == explicit, "an omitted direction is the zero direction"
     assert _holds(one_sided.offers[0]) == ["travel joe 2027-03-09T14:45Z..2027-03-09T15:00Z"]
 
+    explicit_none_request = request(
+        Travel(
+            before="20m",
+            after="20m",
+            by_participant={"joe": ParticipantTravel(before="15m", after=None)},
+        )
+    )
+    dumped = json.loads(explicit_none_request.model_dump_json(by_alias=True, exclude_none=True))
+    assert dumped["goal"]["parts"][0]["travel"]["by_participant"]["joe"] == {"before": "15m"}, (
+        "exclude_none drops an explicit None on a nested override"
+    )
+    explicit_none = engine.find_availability(explicit_none_request)
+    assert explicit_none == one_sided, (
+        "explicit None on a nested override matches omitting the direction"
+    )
+    assert _holds(explicit_none.offers[0]) == _holds(one_sided.offers[0])
+
     overridden = engine.find_availability(request(Travel(before="20m", after="20m")))
     assert _holds(overridden.offers[0]) == [
         "travel joe 2027-03-09T14:40Z..2027-03-09T15:00Z",
