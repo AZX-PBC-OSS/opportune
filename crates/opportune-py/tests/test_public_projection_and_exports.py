@@ -243,6 +243,31 @@ def test_every_field_the_public_projection_keeps_is_the_answers_own() -> None:
     assert verdict.meta == check.meta
 
 
+def test_public_response_preserves_distinct_event_and_display_dates_across_zones() -> None:
+    """When event and display zones fall on different civil dates, projection keeps both."""
+    engine = Engine()
+    request = Request(
+        now="2027-06-14T00:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="America/New_York",
+            display_zone="Europe/London",
+            search_window=("2027-06-14T23:30Z", "2027-06-15T01:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="America/New_York", calendar=[])],
+    )
+    answer = engine.find_availability(request)
+    projected = public_response(answer)
+
+    assert answer.offers, "the cross-midnight window offers starts"
+    source_event = answer.offers[0].events[0]
+    projected_event = projected.offers[0].events[0]
+    assert projected_event.event_date == source_event.event_date == "2027-06-14"
+    assert projected_event.display_date == source_event.display_date == "2027-06-15"
+    assert projected_event.event_date != projected_event.display_date
+
+
 def test_public_projection_accepts_mappings_and_rejects_malformed_inputs() -> None:
     """`public_response` and `public_slot_check` read models or wire mappings and
     never leak raw AttributeError or ValidationError."""

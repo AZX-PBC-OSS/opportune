@@ -737,12 +737,14 @@ test("an offer the accessors cannot read is a rejection, not a TypeError", () =>
   }
   // An offer whose first event lost one date is the same answer for that date: a
   // stored answer written before the field existed must not read as a real day.
-  for (const [access, field] of [
-    [offerEventDate, "event_date"],
-    [offerDisplayDate, "display_date"],
+  for (const [access, field, present] of [
+    [offerEventDate, "event_date", { display_date: "2027-06-14" }],
+    [offerDisplayDate, "display_date", { event_date: "2027-06-14" }],
   ]) {
     const offer = {
-      events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }],
+      events: [
+        { part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z", ...present },
+      ],
       flags: [],
     };
     assertRejection(() => access(offer), "invalid_argument", `\`${field}\``);

@@ -160,6 +160,29 @@ test("the public response keeps the offers, the dates, the truncation and the cu
   }
 });
 
+test("the public response preserves distinct event and display dates across zones", () => {
+  const answer = findAvailability({
+    now: "2027-06-14T00:00Z",
+    goal: singleGoal("30m", { all: [person("ana")] }, {
+      zone: "America/New_York",
+      displayZone: "Europe/London",
+      searchWindow: ["2027-06-14T23:30Z", "2027-06-15T01:00Z"],
+    }),
+    participants: [{ id: "ana", zone: "America/New_York", calendar: [] }],
+  });
+  const projected = json(publicResponse(answer));
+
+  assert.ok(answer.offers.length > 0, "the cross-midnight window offers starts");
+  assert.equal(projected.offers[0].events[0].event_date, answer.offers[0].events[0].event_date);
+  assert.equal(projected.offers[0].events[0].display_date, answer.offers[0].events[0].display_date);
+  assert.notEqual(
+    projected.offers[0].events[0].event_date,
+    projected.offers[0].events[0].display_date,
+  );
+  assert.equal(projected.offers[0].events[0].event_date, "2027-06-14");
+  assert.equal(projected.offers[0].events[0].display_date, "2027-06-15");
+});
+
 test("a whole or stored answer without a cursor projects without one, and a malformed one is refused", () => {
   // A whole answer carries no cursor on the wire, so the projection has nothing to
   // copy and the field stays out of the visitor's document rather than becoming a
@@ -356,6 +379,7 @@ test("a document the projection cannot read is the package's rejection", () => {
                 part: "main",
                 start: "2027-06-14T09:00Z",
                 end: "2027-06-14T09:30Z",
+                event_date: "2027-06-14",
               },
             ],
             flags: [],

@@ -52,12 +52,18 @@ class PublicOfferEvent(OpportuneModel):
 
     display_date: Annotated[
         str,
-        Field(description="The civil date the booking starts on in the goal's display zone."),
+        Field(
+            description="The civil date the booking starts on in the goal's "
+            "display zone (YYYY-MM-DD)."
+        ),
     ]
     end: Annotated[str, Field(description="The booking's end.")]
     event_date: Annotated[
         str,
-        Field(description="The civil date the booking starts on in the goal's event zone."),
+        Field(
+            description="The civil date the booking starts on in the goal's "
+            "event zone (YYYY-MM-DD)."
+        ),
     ]
     part: Annotated[str, Field(description="The goal part's ID.")]
     start: Annotated[str, Field(description="The booking's start.")]
