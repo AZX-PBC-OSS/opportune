@@ -463,6 +463,43 @@ fn every_field_the_specification_defaults_admits_an_explicit_null() {
     );
 }
 
+/// A travel object is all optional, and each direction states the zero duration
+/// a model generated from this bundle carries. The null arms come from the
+/// deserialisers the gate above checks; this test pins the value and the
+/// requiredness the parser and the generated bindings must agree on.
+#[test]
+fn the_travel_durations_are_optional_and_default_to_no_travel() {
+    let definitions = definitions();
+    for definition in ["Travel", "ParticipantTravel"] {
+        for direction in ["before", "after"] {
+            let property = &definitions[definition]["properties"][direction];
+            assert_eq!(
+                property["default"],
+                Value::from("0m"),
+                "`{definition}.{direction}` states the default a generated model carries",
+            );
+            assert_eq!(
+                shape(property)["type"],
+                Value::from("string"),
+                "`{definition}.{direction}` is a duration string",
+            );
+            assert!(
+                admits_null(property),
+                "`{definition}.{direction}` admits null"
+            );
+        }
+        // Every field of a travel object is optional, so an empty object is the
+        // document a model generated from this bundle accepts.
+        assert!(
+            definitions[definition]
+                .get("required")
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty),
+            "`{definition}` requires no field",
+        );
+    }
+}
+
 #[test]
 fn the_rule_union_names_its_discriminator() {
     // A model generator reads `discriminator` and builds one tagged union, which is

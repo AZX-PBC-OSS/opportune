@@ -326,8 +326,14 @@ class ParticipantTravel(OpportuneModel):
         extra="forbid",
         populate_by_name=True,
     )
-    after: Annotated[str, Field(description="Travel needed after the event.")]
-    before: Annotated[str, Field(description="Travel needed before the event.")]
+    after: Annotated[
+        str | None,
+        Field(description="Travel needed after the event. Absent or `null` means no travel."),
+    ] = "0m"
+    before: Annotated[
+        str | None,
+        Field(description="Travel needed before the event. Absent or `null` means no travel."),
+    ] = "0m"
 
 
 class PersonTerm(OpportuneModel):
@@ -451,13 +457,17 @@ class Travel(OpportuneModel):
         populate_by_name=True,
     )
     after: Annotated[
-        str,
-        Field(description="Travel needed after the event, for participants without an override."),
-    ]
+        str | None,
+        Field(
+            description="Travel needed after the event, for participants without an override.\nAbsent or `null` means no travel."
+        ),
+    ] = "0m"
     before: Annotated[
-        str,
-        Field(description="Travel needed before the event, for participants without an override."),
-    ]
+        str | None,
+        Field(
+            description="Travel needed before the event, for participants without an override.\nAbsent or `null` means no travel."
+        ),
+    ] = "0m"
     by_participant: Annotated[
         dict[str, ParticipantTravel] | None,
         Field(

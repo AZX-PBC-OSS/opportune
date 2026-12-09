@@ -199,6 +199,61 @@ def test_field_service_travel_composes_with_clearance_and_exempts_customer() -> 
     ]
 
 
+def test_a_participant_travel_entry_defaults_the_direction_it_omits() -> None:
+    """An override's omitted direction is no travel, not the part's direction.
+
+    The part needs 20 minutes either side and joe's own entry says only 15 minutes
+    before. The omitted direction must be zero rather than inherited: joe holds the
+    single 15-minute span before the booking, where the part's own travel holds two.
+    """
+    engine = Engine()
+
+    def request(travel: Travel) -> Request:
+        return Request(
+            now="2027-03-06T12:00Z",
+            goal=Goal(
+                zone="UTC",
+                search_window=("2027-03-09T15:00Z", "2027-03-09T17:00Z"),
+                parts=[
+                    Part(
+                        id="visit",
+                        duration="30m",
+                        requirement=Requirement(all=[person("joe")]),
+                        travel=travel,
+                    )
+                ],
+            ),
+            participants=[Participant(id="joe", role="host", zone="UTC", calendar=[])],
+        )
+
+    one_sided = engine.find_availability(
+        request(
+            Travel(
+                before="20m",
+                after="20m",
+                by_participant={"joe": ParticipantTravel(before="15m")},
+            )
+        )
+    )
+    explicit = engine.find_availability(
+        request(
+            Travel(
+                before="20m",
+                after="20m",
+                by_participant={"joe": ParticipantTravel(before="15m", after="0m")},
+            )
+        )
+    )
+    assert one_sided == explicit, "an omitted direction is the zero direction"
+    assert _holds(one_sided.offers[0]) == ["travel joe 2027-03-09T14:45Z..2027-03-09T15:00Z"]
+
+    overridden = engine.find_availability(request(Travel(before="20m", after="20m")))
+    assert _holds(overridden.offers[0]) == [
+        "travel joe 2027-03-09T14:40Z..2027-03-09T15:00Z",
+        "travel joe 2027-03-09T15:30Z..2027-03-09T15:50Z",
+    ], "the part's 20m after is what the override does not inherit"
+
+
 def test_split_and_per_weekday_working_hours() -> None:
     engine = Engine()
     request = Request(

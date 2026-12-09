@@ -60,8 +60,9 @@
 //!
 //! Wire format defaults are applied while parsing: a participant
 //! is a `person` and a `host`, a part's ID is `main`, a goal's display zone is its
-//! event zone, a block is `busy` and not all-day, a rule constrains every host
-//! (`who`) and every booking (`when`), and a cap's week starts on Monday. Optional
+//! event zone, a block is `busy` and not all-day, a part's travel is none in
+//! either direction, a rule constrains every host (`who`) and every
+//! booking (`when`), and a cap's week starts on Monday. Optional
 //! lists default to empty, and an absent field that means "nothing" — a
 //! participant's calendar, a goal's grid — stays absent rather than becoming
 //! something plausible.

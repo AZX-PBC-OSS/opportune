@@ -769,7 +769,7 @@ fn an_explicit_null_is_the_default_the_specification_states() {
       "goal": {
         "parts": [{ "tags": null, "duration": "30m",
                     "requirement": { "all": [{ "person": "ana" }] },
-                    "travel": { "before": "0m", "after": "0m", "by_participant": null } }],
+                    "travel": { "before": null, "after": null, "by_participant": null } }],
         "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
         "zone": "UTC"
       },
@@ -790,6 +790,11 @@ fn an_explicit_null_is_the_default_the_specification_states() {
     assert!(request.participants[0].tags.is_empty());
     assert!(request.participants[0].zone_periods.is_empty());
     assert!(request.goal.parts[0].tags.is_empty());
+    assert_eq!(
+        request.goal.parts[0].travel,
+        opportune::model::Travel::default(),
+        "a null travel direction is no travel"
+    );
     assert!(request.goal.parts[0].travel.by_participant.is_empty());
     // A block is `busy`, not all-day and untagged unless the document says otherwise.
     let block = &request.participants[0].calendar.as_ref().unwrap()[0];

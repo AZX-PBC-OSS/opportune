@@ -41,7 +41,7 @@ const EVERY_DEFAULT_NULL: Request = {
         tags: null,
         duration: "30m",
         requirement: { all: [{ person: "ana" }] },
-        travel: { before: "0m", after: "0m", by_participant: null },
+        travel: { before: null, after: null, by_participant: null },
       },
     ],
     search_window: ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -70,6 +70,19 @@ const EVERY_DEFAULT_NULL: Request = {
 
 test("a typed request carrying null on every defaulted field is the document the engine answers", () => {
   const engine = new Engine();
+
+  const withoutTravel: Request = {
+    ...EVERY_DEFAULT_NULL,
+    goal: {
+      ...EVERY_DEFAULT_NULL.goal,
+      parts: EVERY_DEFAULT_NULL.goal.parts.map((part) => ({ ...part, travel: {} })),
+    },
+  };
+  assert.equal(
+    engine.findAvailabilityJson(EVERY_DEFAULT_NULL),
+    engine.findAvailabilityJson(withoutTravel),
+    "a null travel direction is the same document as leaving it out",
+  );
 
   const answer = engine.findAvailability(EVERY_DEFAULT_NULL);
   assert.deepEqual(answer.offers, [], "the nulled window shares no hours");
@@ -116,6 +129,37 @@ test("a typed request carrying null on every defaulted field is the document the
     occurred.warnings.map((warning) => [warning.code, warning.path]),
     [["no_candidate_in_window", "/goal/search_window"]],
   );
+});
+
+test("a typed participant travel entry accepts omitted and null directions", () => {
+  const request = (after: string | null | undefined): Request => ({
+    now: "2027-03-06T12:00Z",
+    goal: {
+      zone: "UTC",
+      search_window: ["2027-03-09T15:00Z", "2027-03-09T17:00Z"],
+      parts: [{
+        duration: "30m",
+        requirement: { all: [{ person: "ana" }] },
+        travel: {
+          before: "20m",
+          after: "20m",
+          by_participant: { ana: { before: "15m", ...(after === undefined ? {} : { after }) } },
+        },
+      }],
+    },
+    participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+  });
+  const engine = new Engine();
+  const omitted = engine.findAvailabilityJson(request(undefined));
+
+  assert.equal(engine.findAvailabilityJson(request(null)), omitted);
+  assert.equal(engine.findAvailabilityJson(request("0m")), omitted);
+  const answer = engine.findAvailability(request(undefined));
+  assert.deepEqual(answer.offers[0]?.events[0]?.reserve, [{
+    participant: "ana",
+    kind: "travel",
+    span: ["2027-03-09T14:45Z", "2027-03-09T15:00Z"],
+  }]);
 });
 
 test("an engine built with a null limits document is the engine built with none", () => {

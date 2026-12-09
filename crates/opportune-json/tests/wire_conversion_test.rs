@@ -165,6 +165,200 @@ fn a_full_request_round_trips_without_loss() {
     );
 }
 
+/// A travel direction a document leaves out or writes as `null` needs no travel,
+/// and a participant override replaces both directions rather than inheriting the
+/// direction it leaves out.
+#[test]
+fn travel_directions_default_to_no_travel() {
+    use opportune::model::{ParticipantTravel, Travel};
+
+    let with_travel = |travel: &str| {
+        parse_request(&format!(
+            r#"{{ "now": "2027-03-09T15:00Z",
+                  "goal": {{ "parts": [{{ "duration": "30m",
+                                        "requirement": {{ "all": [{{ "person": "ana" }}] }},
+                                        "travel": {travel} }}],
+                            "search_window": {HOUR}, "zone": "UTC" }} }}"#
+        ))
+        .expect("the travel document reads")
+        .goal
+        .parts
+        .remove(0)
+        .travel
+    };
+
+    // The part's own travel is no travel whether the direction is absent, null,
+    // or the zero duration in either spelling.
+    for travel in [
+        "{}",
+        r#"{ "before": null, "after": null }"#,
+        r#"{ "before": "0m", "after": "0m" }"#,
+        r#"{ "before": "0h", "after": "0h" }"#,
+    ] {
+        assert_eq!(with_travel(travel), Travel::default(), "travel: {travel}");
+    }
+
+    // A participant entry is a whole travel of its own: the direction it leaves
+    // out is no travel, not the part's direction.
+    let one_sided = with_travel(
+        r#"{ "before": "20m", "after": "25m",
+             "by_participant": { "ana": { "before": "15m" } } }"#,
+    );
+    assert_eq!(one_sided.before, Duration::from_minutes(20));
+    assert_eq!(one_sided.after, Duration::from_minutes(25));
+    assert_eq!(
+        one_sided.by_participant["ana"],
+        ParticipantTravel {
+            before: Duration::from_minutes(15),
+            after: Duration::ZERO,
+        },
+        "an omitted override direction is no travel, not the part's 25m"
+    );
+
+    let null_one_sided = with_travel(
+        r#"{ "before": "20m", "after": "25m",
+             "by_participant": { "ana": { "after": null } } }"#,
+    );
+    assert_eq!(
+        null_one_sided.by_participant["ana"],
+        ParticipantTravel::default(),
+        "a null override direction is no travel too"
+    );
+
+    // A travel object that is only an override leaves the part's own travel at
+    // the default, in both directions.
+    let override_only = with_travel(r#"{ "by_participant": { "ana": { "before": "15m" } } }"#);
+    assert_eq!(override_only.before, Duration::ZERO);
+    assert_eq!(override_only.after, Duration::ZERO);
+    assert_eq!(
+        override_only.by_participant["ana"],
+        ParticipantTravel {
+            before: Duration::from_minutes(15),
+            after: Duration::ZERO,
+        }
+    );
+
+    // A part with no travel writes the canonical document explicitly, so a
+    // stored goal does not depend on the reader's default, and reading it back
+    // is the same domain value.
+    let request = parse_request(&format!(
+        r#"{{ "now": "2027-03-09T15:00Z",
+              "goal": {{ "parts": [{{ "duration": "30m",
+                                    "requirement": {{ "all": [{{ "person": "ana" }}] }},
+                                    "travel": {{}} }}],
+                        "search_window": {HOUR}, "zone": "UTC" }} }}"#
+    ))
+    .unwrap();
+    let written = to_json(&WireRequest::from(&request)).unwrap();
+    let value: Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        value["goal"]["parts"][0]["travel"],
+        serde_json::json!({ "before": "0h", "after": "0h", "by_participant": {} }),
+        "the canonical document states the zero duration"
+    );
+    assert_eq!(parse_request(&written).unwrap(), request);
+}
+
+/// A travel duration that does not parse fails at the direction it was written,
+/// including inside a participant override.
+#[test]
+fn a_travel_duration_that_does_not_parse_names_its_direction() {
+    let request = |travel: &str| {
+        format!(
+            r#"{{ "now": "2027-03-09T15:00Z",
+                  "goal": {{ "parts": [{{ "duration": "30m",
+                                        "requirement": {{ "all": [{{ "person": "ana" }}] }},
+                                        "travel": {travel} }}],
+                            "search_window": {HOUR}, "zone": "UTC" }} }}"#
+        )
+    };
+
+    for (travel, code, path) in [
+        (
+            r#"{ "before": "" }"#,
+            "duration_invalid",
+            "/goal/parts/0/travel/before",
+        ),
+        (
+            r#"{ "after": "-5m" }"#,
+            "duration_invalid",
+            "/goal/parts/0/travel/after",
+        ),
+        (
+            r#"{ "before": "1d" }"#,
+            "duration_contains_days",
+            "/goal/parts/0/travel/before",
+        ),
+        (
+            r#"{ "by_participant": { "ana": { "after": "" } } }"#,
+            "duration_invalid",
+            "/goal/parts/0/travel/by_participant/ana/after",
+        ),
+    ] {
+        let error = parse_request(&request(travel)).unwrap_err();
+        assert_eq!(error.code(), code, "travel: {travel}");
+        assert_eq!(error.path(), path, "travel: {travel}");
+    }
+}
+
+/// The engine answers a part's travel the same way whether a direction was
+/// written explicitly, written as `null`, or left out, and the answer still holds
+/// the travel the part needs.
+#[cfg(feature = "bundled-tzdb")]
+#[test]
+fn a_travel_document_written_three_ways_is_one_answer_from_the_engine() {
+    let engine = Engine::builder()
+        .build()
+        .expect("the bundled database builds");
+    let request = |travel: Option<&str>| {
+        let travel = travel.map_or_else(String::new, |travel| format!(r#", "travel": {travel}"#));
+        format!(
+            r#"{{ "now": "2027-03-09T15:00Z",
+                  "goal": {{ "parts": [{{ "duration": "30m",
+                                        "requirement": {{ "all": [{{ "person": "ana" }}] }}{travel} }}],
+                            "search_window": ["2027-03-09T15:00Z", "2027-03-09T17:00Z"],
+                            "zone": "UTC" }},
+                  "participants": [{{ "id": "ana", "zone": "UTC", "calendar": [] }}] }}"#
+        )
+    };
+    let answer = |travel: Option<&str>| {
+        opportune_json::find_availability(&engine, &request(travel)).expect("the request is valid")
+    };
+
+    let omitted = answer(None);
+    assert_eq!(
+        answer(Some(r#"{ "before": "0m", "after": "0m" }"#)),
+        omitted
+    );
+    assert_eq!(
+        answer(Some(r#"{ "before": null, "after": null }"#)),
+        omitted
+    );
+
+    // The answer is not vacuously equal: the offer exists, and travel the
+    // document does state changes it and comes back as spans to reserve.
+    let value: Value = serde_json::from_str(&omitted).unwrap();
+    assert!(
+        !value["offers"].as_array().unwrap().is_empty(),
+        "the search offers a start"
+    );
+    let reserve = value["offers"][0]["events"][0]["reserve"]
+        .as_array()
+        .expect("an event carries its reserve spans");
+    assert!(
+        reserve.is_empty(),
+        "travel the document omitted needs no reserve span: {reserve:?}"
+    );
+
+    let travelled = answer(Some(r#"{ "before": "15m", "after": "15m" }"#));
+    assert_ne!(travelled, omitted, "stated travel changes the answer");
+    let value: Value = serde_json::from_str(&travelled).unwrap();
+    let reserve = value["offers"][0]["events"][0]["reserve"]
+        .as_array()
+        .expect("an event carries its reserve spans");
+    assert_eq!(reserve.len(), 2, "the part's ready travel is reserved");
+}
+
 /// Each rule kind's parameters reach the domain shapes the engine evaluates.
 #[test]
 fn every_rule_kind_converts_to_its_domain_parameters() {

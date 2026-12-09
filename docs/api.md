@@ -554,8 +554,9 @@ than checked — the same fact the offer also carries as a `calendar_unknown` fl
 
 Request data is built with the types' own constructors: `Instant::from_utc` maps a
 civil date and time to its UTC instant, `Instant::checked_add`/`checked_sub` move
-one without leaving the supported range, and `Travel::new` with
-`Travel::with_participant` writes travel without nesting maps by hand.
+one without leaving the supported range, and `Travel::new`,
+`Travel::with_before`/`Travel::with_after` and `Travel::with_participant` write
+travel without nesting maps by hand.
 
 ### Reasons and `explain`
 
@@ -792,9 +793,12 @@ because answer types accept additive fields.
 other instant must already be minute-aligned. Every **input** object rejects
 unknown keys, and the documented defaults are applied while parsing: a participant
 is a `person` and a `host`, a part's ID is `main`, a goal's display zone is its
-event zone, a block is `busy` and not all-day, and optional lists default to
-empty. Answer documents are the exception: the wire answer types accept additive
-fields from a newer engine.
+event zone, a block is `busy` and not all-day, and a part's travel is none in
+either direction. Optional lists default to empty. An omitted or `null` travel
+direction is no travel, for the part and for a `by_participant` entry alike: an
+entry replaces both directions for its participant rather than inheriting the
+direction it leaves out. Answer documents are the exception: the wire answer types
+accept additive fields from a newer engine.
 
 **A block's `status` is the one open string in the document.** The wire format
 reads whatever string the provider sent, and any value outside `free`,

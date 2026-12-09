@@ -335,7 +335,8 @@ impl Term {
 /// overrides.
 ///
 /// Travel is occupied time: it counts against windows, blackouts and blocks like
-/// the booking itself, and an offer returns it as spans to reserve.
+/// the booking itself, and an offer returns it as spans to reserve. A direction
+/// left out is no travel, which is what [`Travel::default`] holds.
 ///
 /// ```
 /// use opportune::model::Travel;
@@ -371,6 +372,40 @@ impl Travel {
             after,
             by_participant: BTreeMap::new(),
         }
+    }
+
+    /// The travel with `before` as its travel before the event, keeping `after`
+    /// and every participant override.
+    ///
+    /// ```
+    /// use opportune::model::Travel;
+    /// use opportune::time::Duration;
+    ///
+    /// let travel = Travel::default().with_before(Duration::from_minutes(20));
+    /// assert_eq!(travel.for_participant("ana").0, Duration::from_minutes(20));
+    /// assert_eq!(travel.for_participant("ana").1, Duration::ZERO);
+    /// ```
+    #[must_use]
+    pub fn with_before(mut self, before: Duration) -> Self {
+        self.before = before;
+        self
+    }
+
+    /// The travel with `after` as its travel after the event, keeping `before`
+    /// and every participant override.
+    ///
+    /// ```
+    /// use opportune::model::Travel;
+    /// use opportune::time::Duration;
+    ///
+    /// let travel = Travel::default().with_after(Duration::from_minutes(25));
+    /// assert_eq!(travel.for_participant("ana").0, Duration::ZERO);
+    /// assert_eq!(travel.for_participant("ana").1, Duration::from_minutes(25));
+    /// ```
+    #[must_use]
+    pub fn with_after(mut self, after: Duration) -> Self {
+        self.after = after;
+        self
     }
 
     /// The travel with `participant`'s own `before` and `after`, replacing an
@@ -457,7 +492,10 @@ impl Travel {
 }
 
 /// One participant's travel, overriding the part's travel in both directions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// An entry replaces both directions for its participant: a direction the entry
+/// leaves out is no travel, not the part's own `before` or `after`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParticipantTravel {
     /// Travel needed before the event.
     pub before: Duration,
@@ -532,7 +570,7 @@ impl ZonePeriod {
 
 #[cfg(test)]
 mod tests {
-    use super::{Term, Travel};
+    use super::{ParticipantTravel, Term, Travel};
     use crate::model::Participant;
     use crate::tags::{Role, Selector};
     use crate::time::{Duration, ZoneName};
@@ -572,6 +610,44 @@ mod tests {
         );
         assert_eq!(travel.largest_before(), Duration::from_minutes(35));
         assert_eq!(travel.largest_after(), Duration::from_minutes(40));
+    }
+
+    /// Each direction has its own builder, and building one leaves the other
+    /// direction and every participant override alone.
+    #[test]
+    fn travel_direction_builders_set_one_direction_at_a_time() {
+        let travel = Travel::default()
+            .with_before(Duration::from_minutes(15))
+            .with_after(Duration::from_minutes(20));
+
+        assert_eq!(travel.before, Duration::from_minutes(15));
+        assert_eq!(travel.after, Duration::from_minutes(20));
+        assert!(travel.by_participant.is_empty());
+
+        let overridden = travel
+            .with_participant(
+                "tom",
+                Duration::from_minutes(35),
+                Duration::from_minutes(40),
+            )
+            .with_before(Duration::from_minutes(25))
+            .with_after(Duration::from_minutes(30));
+        assert_eq!(overridden.before, Duration::from_minutes(25));
+        assert_eq!(overridden.after, Duration::from_minutes(30));
+        assert_eq!(
+            overridden.for_participant("tom"),
+            (Duration::from_minutes(35), Duration::from_minutes(40)),
+            "a direction builder leaves the participant overrides alone"
+        );
+    }
+
+    /// A participant with no travel needs none in either direction, which is the
+    /// travel a document that omits an override direction describes.
+    #[test]
+    fn participant_travel_defaults_to_no_travel() {
+        let travel = ParticipantTravel::default();
+        assert_eq!(travel.before, Duration::ZERO);
+        assert_eq!(travel.after, Duration::ZERO);
     }
 
     /// The judged-range methods remain conservative when the shared default is
