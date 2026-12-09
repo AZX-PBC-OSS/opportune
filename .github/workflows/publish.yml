@@ -455,6 +455,12 @@ jobs:
       - name: Publish the crates in dependency order
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          # .cargo/config.toml enforces a 2-day global-min-publish-age cooldown for
+          # dependency resolution. During a sequential workspace release, verifying
+          # opportune-json and opportune-adapters against crates.io must resolve the
+          # sibling crate published seconds earlier in this same loop; --locked still
+          # pins every third-party dependency to Cargo.lock.
+          CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE: allow
         run: |
           set -euo pipefail
 
