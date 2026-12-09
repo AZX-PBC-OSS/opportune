@@ -95,8 +95,8 @@ process, and share one engine per worker rather than building one per request.
 
 ## Subpaths
 
-- `opportune` — engine, presets, sugar helpers, and generated TypeScript types.
-- `opportune/presets` — pure TypeScript rule/goal/offer builders, `OpportuneError`, `httpStatusForError`, `isKnownStatus`, the open unions, `publicResponse`/`publicSlotCheck`, `VERSION`, marker constants, and generated types. Loads no WebAssembly and no `node:` modules — safe for browser, module Web Worker, and client component bundles.
+- `opportune` — engine, canonical document parsers (`parseRule`, `parseCalendar`, `parseGoal` and their `safeParse*` forms), presets, sugar helpers, and generated TypeScript types.
+- `opportune/presets` — pure TypeScript rule/goal/offer builders, `OpportuneError`, `httpStatusForError`, `isKnownStatus`, the open unions, `publicResponse`/`publicSlotCheck`, `VERSION`, `SCHEMA_VERSION`, marker constants, and generated types. Loads no WebAssembly and no `node:` modules — safe for browser, module Web Worker, and client component bundles.
 - `opportune/adapters/graph` — Microsoft Graph `calendarView`, `getSchedule`, and `workingHours` conversions.
 - `opportune/adapters/google` — Google Calendar `events.list` and `freeBusy.query` conversions.
 - `opportune/web` — explicit WASM initializer (`init`, `initSync`) for browsers and module Web Workers.

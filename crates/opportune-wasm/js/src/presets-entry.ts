@@ -5,10 +5,10 @@
  *
  * Every export here is pure TypeScript — builders that are functions of their
  * arguments, the class those builders raise, projections that read an answer they are
- * handed, constants stated as strings, and the generated types, which erase. Nothing
- * in this module graph imports the compiled module or `node:module`, so a browser
- * bundle or a client component can import it and call it with no
- * WebAssembly instantiation and no Node built-in. The engine itself is not here: it
+ * handed, constants stated without the compiled module, and the generated types,
+ * which erase. Nothing in this module graph imports the compiled module or
+ * `node:module`, so a browser bundle or a client component can import it and call
+ * it with no WebAssembly instantiation and no Node built-in. The engine itself is not here: it
  * runs on Node, Bun, Cloudflare Workers, browsers and Web Workers, and a browser or
  * Web Worker reaches it through `opportune/web` after `init()`.
  *
@@ -76,12 +76,14 @@ export {
 } from "./vocabulary.js";
 
 /**
- * The engine's version and the provider marker names.
+ * The engine's version, the request/answer schema version and the provider marker
+ * names.
  *
- * A bundle that stamps its own tags or event keys, or asks Graph for the extended
- * properties that carry them, needs these strings and nothing else: they are stated
- * in `constants.ts`, which imports nothing, so reading one here instantiates no
- * WebAssembly and resolves no `node:` module.
+ * A bundle that stamps its own tags or event keys, asks Graph for the extended
+ * properties that carry them, or names the schema version it stores documents
+ * with, needs these values and nothing else: they are stated in `constants.ts`,
+ * which imports nothing, so reading one here instantiates no WebAssembly and
+ * resolves no `node:` module.
  */
 export {
   EXTENDED_PROPERTY_EVENT_KEY_ID,
@@ -90,6 +92,7 @@ export {
   EXTENDED_PROPERTY_TAGS_ID,
   MARKER_EVENT_KEY,
   MARKER_TAGS,
+  SCHEMA_VERSION,
   VERSION,
 } from "./constants.js";
 

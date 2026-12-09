@@ -15,7 +15,7 @@ the common goal, terms and proposal, and ``opportune.adapters.graph`` /
 """
 
 from opportune import adapters, presets, sugar
-from opportune._constants import MARKER_EVENT_KEY, MARKER_TAGS
+from opportune._constants import MARKER_EVENT_KEY, MARKER_TAGS, SCHEMA_VERSION
 from opportune._models import (
     AdapterDiagnostic,
     AllSelector,
@@ -112,6 +112,9 @@ from opportune.engine import (
     find_availability_json,
     find_availability_json_async,
     limits_with,
+    parse_calendar,
+    parse_goal,
+    parse_rule,
     required_ranges,
     required_ranges_async,
     required_ranges_json,
@@ -156,6 +159,7 @@ from opportune.sugar import (
 __all__ = [
     "MARKER_EVENT_KEY",
     "MARKER_TAGS",
+    "SCHEMA_VERSION",
     "AdapterDiagnostic",
     "AllSelector",
     "AnnotatedBlock",
@@ -268,6 +272,9 @@ __all__ = [
     "offer_reserve",
     "offer_start",
     "offer_to_proposal",
+    "parse_calendar",
+    "parse_goal",
+    "parse_rule",
     "person",
     "presets",
     "public_response",

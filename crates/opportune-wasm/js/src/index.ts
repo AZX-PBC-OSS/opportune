@@ -24,9 +24,9 @@
  * Importing this module instantiates no WebAssembly. Node and Bun defer loading the
  * module to the first call that needs it; Cloudflare Worker bundles compile their static
  * import eagerly but still defer instantiation. A server that imports the package for a
- * preset builder therefore never instantiates one. The version and marker constants are
- * stated in `constants.ts`, which imports nothing, and the suite pins them against the module
- * the package was built beside.
+ * preset builder therefore never instantiates one. The version, schema version and
+ * marker constants are stated in `constants.ts`, which imports nothing, and the suite
+ * pins them against the module the package was built beside.
  *
  * The provider conversions live in `opportune/adapters/graph` and
  * `opportune/adapters/google`. The preset builders alone, for a bundle that must not
@@ -42,13 +42,20 @@ export {
   findAvailability,
   findAvailabilityJson,
   limitsWith,
+  parseCalendar,
+  parseGoal,
+  parseRule,
   requiredRanges,
   requiredRangesJson,
+  safeParseCalendar,
+  safeParseGoal,
+  safeParseRule,
   upgradeCalendar,
   upgradeGoal,
   upgradeRule,
   validate,
   validateJson,
+  type ParseResult,
 } from "./engine.js";
 export {
   andWho,
@@ -114,7 +121,8 @@ export {
 export type * from "./generated/types.js";
 
 /**
- * The engine's version and the provider marker names.
+ * The engine's version, the request/answer schema version and the provider marker
+ * names.
  *
  * Defined in `constants.ts` without loading WebAssembly so importing the
  * package for metadata or marker constants never instantiates the module. The
@@ -124,5 +132,6 @@ export type * from "./generated/types.js";
 export {
   MARKER_EVENT_KEY,
   MARKER_TAGS,
+  SCHEMA_VERSION,
   VERSION,
 } from "./constants.js";

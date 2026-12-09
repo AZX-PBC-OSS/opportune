@@ -78,6 +78,15 @@ def test_an_upgrade_raises_on_a_schema_version_this_build_does_not_read() -> Non
     assert raised.value.code == "unsupported_schema_version"
 
 
+def test_the_schema_version_the_extension_exports_is_the_one_its_upgrades_read() -> None:
+    rule = '{"id": "r_min", "kind": "lead_time", "params": { "min": "4h" }}'
+
+    assert _opportune.SCHEMA_VERSION == 1
+    assert (
+        json.loads(_opportune.upgrade_rule_json(rule, _opportune.SCHEMA_VERSION))["id"] == "r_min"
+    )
+
+
 def test_the_marker_constants_the_adapters_share_are_exported() -> None:
     assert _opportune.MARKER_TAGS == "opportune.tags"
     assert _opportune.MARKER_EVENT_KEY == "opportune.event_key"

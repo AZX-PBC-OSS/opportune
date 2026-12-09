@@ -74,6 +74,9 @@ fn upgrade_goal_json(
 /// Adds the extension module's public surface to `module`.
 fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", opportune::VERSION)?;
+    // The version the upgrade functions read is the wire layer's own, so a
+    // persistence layer stores it beside a document rather than hardcoding it.
+    module.add("SCHEMA_VERSION", opportune_json::SCHEMA_VERSION)?;
     module.add("OpportuneError", module.py().get_type::<OpportuneError>())?;
     module.add_class::<Engine>()?;
     // The defaults a Python caller starts from come from `opportune::Limits::default`,
@@ -294,6 +297,19 @@ mod tests {
         Python::attach(|py| {
             let version = attribute(module(py).as_any(), "__version__");
             assert_eq!(version, opportune::VERSION);
+        });
+    }
+
+    #[test]
+    fn module_registers_the_schema_version() {
+        Python::initialize();
+        Python::attach(|py| {
+            let schema_version: u32 = module(py)
+                .getattr("SCHEMA_VERSION")
+                .expect("SCHEMA_VERSION is registered")
+                .extract()
+                .expect("SCHEMA_VERSION is an integer");
+            assert_eq!(schema_version, opportune_json::SCHEMA_VERSION);
         });
     }
 

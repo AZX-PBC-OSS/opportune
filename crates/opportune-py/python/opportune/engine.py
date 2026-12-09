@@ -45,7 +45,9 @@ import opportune._opportune as _native
 from opportune._models import (
     AvailableWorkingHoursOutcome,
     CalendarOutcome,
+    CalendarSpec,
     Diagnostics,
+    Goal,
     GraphWorkingHoursOutcome,
     Limits,
     MatchAll,
@@ -54,6 +56,7 @@ from opportune._models import (
     Request,
     RequiredRanges,
     Response,
+    Rule,
     Selector,
     SlotCheck,
 )
@@ -93,6 +96,7 @@ _SCHEDULE_OUTCOMES: TypeAdapter[dict[str, CalendarOutcome]] = TypeAdapter(
 _WORKING_HOURS_OUTCOME: TypeAdapter[GraphWorkingHoursOutcome] = TypeAdapter(
     GraphWorkingHoursOutcome
 )
+_RULE: TypeAdapter[Rule] = TypeAdapter(Rule)
 
 
 def _json(value: BaseModel, code: str = "invalid_json") -> str:
@@ -106,7 +110,10 @@ def _json(value: BaseModel, code: str = "invalid_json") -> str:
     A document holding a string with no UTF-8 spelling — a lone surrogate, which
     ``json.loads`` and a ``surrogateescape`` decode both hand back — is the
     package's rejection rather than the serializer's: the encoder's failure is
-    the same argument the extension refuses, one step earlier.
+    the same argument the extension refuses, one step earlier. Serialization
+    warnings are errors too: Pydantic otherwise warns and continues when an
+    unexpected nested mapping key is coerced to text, silently changing the
+    document the wire layer reads.
 
     ``code`` classifies that rejection, for the same reason :func:`_as_model` takes
     one: a document a caller sent is ``invalid_json``, which an application answers
@@ -114,11 +121,9 @@ def _json(value: BaseModel, code: str = "invalid_json") -> str:
     configuration and are answered as a server failure.
     """
     try:
-        return value.model_dump_json(by_alias=True, exclude_none=True)
+        return value.model_dump_json(by_alias=True, exclude_none=True, warnings="error")
     except PydanticSerializationError as cause:
-        raise rejection(
-            code, f"the document is not UTF-8 text, so it has no JSON spelling: {cause}"
-        ) from cause
+        raise rejection(code, f"the document has no JSON spelling: {cause}") from cause
 
 
 def _mapping_text(mapping: Mapping[str, object], what: str) -> str:
@@ -136,13 +141,34 @@ def _mapping_text(mapping: Mapping[str, object], what: str) -> str:
     the same reason a wrong value is.
     """
     document = dict(mapping)
-    for key in document:
-        # Python callers are not type-checked, so the key type is checked here.
-        if not isinstance(key, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise rejection(
-                "invalid_argument",
-                f"{what} has a key that is not text: {key!r}",
-            )
+    pending: list[object] = [document]
+    visited: set[int] = set()
+    while pending:
+        value = pending.pop()
+        container: Mapping[object, object] | list[object] | tuple[object, ...]
+        if isinstance(value, Mapping):
+            container = cast("Mapping[object, object]", value)
+        elif isinstance(value, (list, tuple)):
+            container = cast("list[object] | tuple[object, ...]", value)
+        else:
+            continue
+        identity = id(container)
+        if identity in visited:
+            # The encoder owns the circular-reference rejection. A shared or circular
+            # container needs its keys checked only once here.
+            continue
+        visited.add(identity)
+        if isinstance(container, Mapping):
+            for key, nested in container.items():
+                # Python callers are not type-checked, so every key is checked here.
+                if not isinstance(key, str):
+                    raise rejection(
+                        "invalid_argument",
+                        f"{what} has a key that is not text: {key!r}",
+                    )
+                pending.append(nested)
+        else:
+            pending.extend(container)
     try:
         return json.dumps(document)
     except (TypeError, ValueError, RecursionError) as cause:
@@ -1046,6 +1072,82 @@ def upgrade_goal(goal: str, from_version: int) -> str:
         )
 
 
+def _document(value: object, what: str) -> str:
+    """The JSON text of a document a caller holds as a model or a mapping.
+
+    A model is written the way every document this package sends is written. A
+    mapping is written as it stands, without a Pydantic read first: the Rust wire
+    layer owns the semantic checks and the RFC 6901 pointers this package promises,
+    so validating above it would answer a different code for the same document.
+
+    ``what`` is the document being written, named in the rejection when the value is
+    neither form. A string is not read as JSON text — a caller holding stored text
+    has :func:`upgrade_rule` and its siblings — so it is refused here rather than
+    sniffed.
+
+    :raises OpportuneError: with code ``invalid_argument`` when the value is neither
+        a generated model nor a mapping, and the code :func:`_mapping_text` raises
+        when the mapping itself has no JSON spelling.
+    """
+    if isinstance(value, BaseModel):
+        return _json(value)
+    if not isinstance(value, Mapping):
+        raise rejection(
+            "invalid_argument",
+            f"{what} is neither a generated model nor a mapping: {type(value).__name__}",
+        )
+    return _mapping_text(cast("Mapping[str, object]", value), what)
+
+
+def parse_rule(rule: Rule | Mapping[str, object]) -> Rule:
+    """Read ``rule`` as this schema version's canonical :data:`Rule`.
+
+    A rule held as a generated model or the mapping a JSON body, a queue message or
+    a database column holds is validated by the Rust wire layer, which owns every
+    semantic check — a duration with days, an overlapping window, a duplicated
+    weekday, a sub-minute span — and the RFC 6901 pointer of the field at fault. The
+    answer is the canonical form with every default materialized and no object shared
+    with the argument.
+
+    A string, including JSON text, is refused rather than read as a document: a rule
+    a caller already holds as text is :func:`upgrade_rule`'s argument.
+
+    :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
+        document is not a version 1 rule, and ``invalid_argument`` when the argument
+        is neither a model nor a mapping.
+    """
+    text = _document(rule, "the rule")
+    with translating():
+        canonical = _native.upgrade_rule_json(text, _native.SCHEMA_VERSION)
+    return _answer(canonical, _RULE.validate_json, "rule")
+
+
+def parse_calendar(calendar: CalendarSpec | Mapping[str, object]) -> CalendarSpec:
+    """Read ``calendar`` as this schema version's canonical :data:`CalendarSpec`.
+
+    :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
+        document is not a version 1 calendar, and ``invalid_argument`` when the
+        argument is neither a model nor a mapping.
+    """
+    text = _document(calendar, "the calendar")
+    with translating():
+        canonical = _native.upgrade_calendar_json(text, _native.SCHEMA_VERSION)
+    return _answer(canonical, CalendarSpec.model_validate_json, "calendar")
+
+
+def parse_goal(goal: Goal | Mapping[str, object]) -> Goal:
+    """Read ``goal`` as this schema version's canonical :data:`Goal`.
+
+    :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
+        document is not a version 1 goal, and ``invalid_argument`` when the argument
+        is neither a model nor a mapping.
+    """
+    text = _document(goal, "the goal")
+    with translating():
+        canonical = _native.upgrade_goal_json(text, _native.SCHEMA_VERSION)
+    return _answer(canonical, Goal.model_validate_json, "goal")
+
+
 __all__ = [
     "Engine",
     "Payload",
@@ -1060,6 +1162,9 @@ __all__ = [
     "find_availability_json",
     "find_availability_json_async",
     "limits_with",
+    "parse_calendar",
+    "parse_goal",
+    "parse_rule",
     "required_ranges",
     "required_ranges_async",
     "required_ranges_json",

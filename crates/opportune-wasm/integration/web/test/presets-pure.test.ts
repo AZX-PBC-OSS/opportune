@@ -5,6 +5,7 @@ import {
   MARKER_EVENT_KEY,
   MARKER_TAGS,
   OpportuneError,
+  SCHEMA_VERSION,
   VERSION,
   businessHours,
   capPerDay,
@@ -76,6 +77,7 @@ describe("opportune/presets in a pure browser realm", () => {
 
   it("exposes constants and status guards without initializing WASM", () => {
     expect(VERSION).toMatch(/^\d+\.\d+\.\d+/);
+    expect(SCHEMA_VERSION).toBe(1);
     expect(MARKER_TAGS).toBe("opportune.tags");
     expect(MARKER_EVENT_KEY).toBe("opportune.event_key");
     expect(EXTENDED_PROPERTY_EXPAND).toMatch(/^singleValueExtendedProperties\(\$filter=/);

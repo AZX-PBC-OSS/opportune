@@ -2,6 +2,14 @@
 
 __version__: str
 
+SCHEMA_VERSION: int
+"""The request/answer schema version this build reads and writes.
+
+It is the version ``upgrade_rule_json``, ``upgrade_calendar_json`` and
+``upgrade_goal_json`` accept, and the one a response's ``meta.schema`` carries, so
+a store keeps the number beside a document rather than hardcoding it.
+"""
+
 class OpportuneError(Exception):
     """A rejected request, document or engine configuration.
 

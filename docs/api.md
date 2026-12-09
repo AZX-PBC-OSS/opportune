@@ -852,7 +852,9 @@ know.
 the schema version it was written with, validate it against that version's
 meaning, and return the current version's canonical JSON. A version this build
 does not read is rejected with `unsupported_schema_version` rather than
-misread — see the Python section below for the stored-document upgrade pattern.
+misread; see the Python section below for the stored-document upgrade pattern.
+Both bindings expose the same number: `SCHEMA_VERSION` from the `opportune` npm
+package and `opportune.SCHEMA_VERSION` in Python.
 
 ## Provider adapters (`opportune-adapters`)
 
@@ -1264,6 +1266,14 @@ def load_rule(document: str, schema_version: int) -> dict[str, object]:
 
 Run the upgrade when a stored document is loaded, write the canonical form and
 the new version back, and it stops needing upgrading.
+
+`parse_rule`, `parse_calendar` and `parse_goal` are the same canonicalisation for
+a document a caller already holds parsed. They take the generated model or the
+mapping a JSON body, a queue message or a JSON column holds, and return the same
+canonical model with the wire layer's codes and RFC 6901 pointers. They do not
+read a string as JSON, because a stored document is the upgrade helper's
+argument, so a column the driver already parsed goes through the parser and one
+read back as text goes through the upgrade.
 
 A `TypeAdapter` failure carries no HTTP body, so pass the stored document when
 you build the envelope — `opportune.error_envelope_from_validation_error(refused,

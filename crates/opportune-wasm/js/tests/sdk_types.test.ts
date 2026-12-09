@@ -34,30 +34,41 @@ import test from "node:test";
 
 import {
   OpportuneError,
+  SCHEMA_VERSION,
   defaultLimits,
   findAvailability,
   httpStatusForError,
   isKnownStatus,
   limitsWith,
+  parseCalendar,
+  parseGoal,
+  parseRule,
   publicResponse,
   requiredRanges,
+  safeParseCalendar,
+  safeParseGoal,
+  safeParseRule,
   singleGoal,
   statusPolicy,
   type Block,
   type BlockStatus,
+  type CalendarSpec,
   type CapMeasure,
   type CapPer,
   type Diagnostic,
   type Engine,
+  type Goal,
   type Grid,
   type GraphWorkingHoursOutcome,
   type OfferFlag,
   type OpportuneErrorCode,
+  type ParseResult,
   type Participant,
   type PublicResponse,
   type PublicSlotCheck,
   type RangesQuery,
   type Request,
+  type Rule,
   type Selector,
   type Status,
   type StatusPolicyRule,
@@ -650,4 +661,36 @@ test("the open unions and the projections are one declaration from both subpaths
     sameStatus && sameFlag && sameCode && sameResponse && sameSlotCheck,
     "a name the two subpaths export is declared twice",
   );
+});
+
+/**
+ * The canonical parsers hand back the generated document types, and the safe wrappers
+ * hand back a discriminated result.
+ *
+ * The annotations are the assertion: a `parseRule` widened to `unknown`, or a
+ * `safeParseRule` typed as `Rule | OpportuneError`, fails this compile in a consumer's
+ * build. `SCHEMA_VERSION` is annotated `number` rather than the literal `1`, so a
+ * consumer can store it beside a document without pinning a release.
+ */
+test("the canonical parsers return the generated documents and a discriminated result", () => {
+  const version: number = SCHEMA_VERSION;
+  const rule: Rule = parseRule({ id: "r_min", kind: "lead_time", params: { min: "4h" } });
+  const calendar: CalendarSpec = parseCalendar({ zone: "UTC" });
+  const goal: Goal = parseGoal({
+    parts: [{ duration: "30m", requirement: { all: [{ person: "ana" }] } }],
+    search_window: ["2027-06-14T08:00Z", "2027-06-14T18:00Z"],
+    zone: "UTC",
+  });
+
+  const settledRule: ParseResult<Rule> = safeParseRule(rule);
+  const settledCalendar: ParseResult<CalendarSpec> = safeParseCalendar(calendar);
+  const settledGoal: ParseResult<Goal> = safeParseGoal(goal);
+  assert.ok(settledRule.ok, "the canonical rule is read again");
+  assert.ok(settledCalendar.ok, "the canonical calendar is read again");
+  assert.ok(settledGoal.ok, "the canonical goal is read again");
+
+  assert.deepEqual(settledRule.value, rule);
+  assert.deepEqual(settledCalendar.value, calendar);
+  assert.deepEqual(settledGoal.value, goal);
+  assert.equal(version, 1);
 });
