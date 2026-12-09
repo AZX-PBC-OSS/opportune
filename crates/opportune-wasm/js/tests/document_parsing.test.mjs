@@ -2,13 +2,14 @@
  * Reading a rule, a working calendar and a goal as the canonical documents the Rust
  * wire layer writes, and pinning the schema version those documents carry.
  *
- * The parsers exist so a caller loading a persisted or untrusted document gets the
- * engine's own validation and its canonical spelling, instead of a second validator
- * written in TypeScript. Every case here therefore pins what a caller can observe: the
- * defaults the wire layer resolves, the normalization a stored spelling receives, the
- * code and RFC 6901 pointer of a refused document, and the fact that a value already
- * held as JSON text is refused rather than sniffed. The first case pins the version a
- * response is written with against the constant the package states.
+ * The parsers validate documents already known to be at this build's schema version
+ * (such as an API request body or newly authored configuration) with the engine's own
+ * validation and canonical spelling, instead of a second validator written in
+ * TypeScript. Every case here therefore pins what a caller can observe: the defaults
+ * the wire layer resolves, the normalization a spelling receives, the code and RFC
+ * 6901 pointer of a refused document, and the fact that strings and non-plain objects
+ * are refused rather than sniffed. The first case pins the version a response is
+ * written with against the constant the package states.
  *
  * The `safeParse*` wrappers are the non-throwing half: a document the wire layer
  * refused comes back as `{ ok: false }`, while a failure of this package or its module
@@ -179,11 +180,34 @@ test("a document the wire layer refuses carries its code and RFC 6901 pointer", 
 });
 
 test("a value held as JSON text is refused rather than read as a document", () => {
-  // A caller holding stored text has `upgradeRule` and its siblings. Reading it here
-  // would be string sniffing: the wire layer reads the JavaScript string as the JSON
-  // string it is, and refuses the document as the wrong type.
+  // A caller holding stored text with a recorded schema version has `upgradeRule`
+  // and its siblings. Strings are rejected up front with `invalid_type` rather than
+  // sniffed as JSON.
   for (const parse of [parseRule, parseCalendar, parseGoal]) {
-    assertRejection(() => parse(JSON.stringify(STORED_RULE)), "invalid_type", null);
+    const error = assertRejection(() => parse(JSON.stringify(STORED_RULE)), "invalid_type", null);
+    assert.equal(httpStatusForError(error), 422);
+  }
+});
+
+test("non-plain objects and strings are rejected with invalid_type rather than missing_field", () => {
+  const nonPlainInputs = [
+    new Map([["kind", "lead_time"]]),
+    JSON.stringify(STORED_RULE),
+  ];
+
+  for (const input of nonPlainInputs) {
+    for (const parse of [parseRule, parseCalendar, parseGoal]) {
+      const error = assertRejection(() => parse(input), "invalid_type", null);
+      assert.equal(httpStatusForError(error), 422);
+    }
+
+    for (const safeParse of [safeParseRule, safeParseCalendar, safeParseGoal]) {
+      const result = safeParse(input);
+      assert.equal(result.ok, false);
+      assert.equal(result.error.code, "invalid_type");
+      assert.equal(result.error.path, null);
+      assert.equal(httpStatusForError(result.error), 422);
+    }
   }
 });
 

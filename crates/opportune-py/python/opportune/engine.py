@@ -1,7 +1,8 @@
 """The engine a caller builds once, and the free functions over a shared one.
 
 ``Engine`` wraps the native engine with the generated Pydantic models, so a
-request goes out as ``model_dump_json(by_alias=True, exclude_none=True)`` and an
+request goes out as
+``model_dump_json(by_alias=True, exclude_none=True, warnings="error")`` and an
 answer comes back through ``model_validate_json``: Pydantic v2's Rust-backed JSON
 core stays on the fast path, and the wire format the Rust layer writes against is
 the one the generated models describe.
@@ -126,7 +127,11 @@ def _json(value: BaseModel, code: str = "invalid_json") -> str:
         raise rejection(code, f"the document has no JSON spelling: {cause}") from cause
 
 
-def _mapping_text(mapping: Mapping[str, object], what: str) -> str:
+def _mapping_text(
+    mapping: Mapping[str, object],
+    what: str,
+    key_error_code: str = "invalid_argument",
+) -> str:
     """`mapping` as JSON text, or the package's rejection when it has no JSON spelling.
 
     A mapping that is circular or nested past the encoder's own depth is no more
@@ -138,7 +143,7 @@ def _mapping_text(mapping: Mapping[str, object], what: str) -> str:
     type — ``{1: "interview"}`` becomes ``{"1": "interview"}`` — and hand the adapter
     a document the caller never wrote, as silently as ``dict()`` would read a list of
     pairs. A mapping a loop or a database built with non-text keys is refused here for
-    the same reason a wrong value is.
+    the same reason a wrong value is, using ``key_error_code``.
     """
     document = dict(mapping)
     pending: list[object] = [document]
@@ -163,7 +168,7 @@ def _mapping_text(mapping: Mapping[str, object], what: str) -> str:
                 # Python callers are not type-checked, so every key is checked here.
                 if not isinstance(key, str):
                     raise rejection(
-                        "invalid_argument",
+                        key_error_code,
                         f"{what} has a key that is not text: {key!r}",
                     )
                 pending.append(nested)
@@ -1081,40 +1086,44 @@ def _document(value: object, what: str) -> str:
     so validating above it would answer a different code for the same document.
 
     ``what`` is the document being written, named in the rejection when the value is
-    neither form. A string is not read as JSON text — a caller holding stored text
-    has :func:`upgrade_rule` and its siblings — so it is refused here rather than
-    sniffed.
+    neither form. A string is not read as JSON text (a caller holding a persisted
+    document with a recorded schema version uses :func:`upgrade_rule` and its
+    siblings), so it is refused here rather than sniffed.
 
-    :raises OpportuneError: with code ``invalid_argument`` when the value is neither
-        a generated model nor a mapping, and the code :func:`_mapping_text` raises
-        when the mapping itself has no JSON spelling.
+    :raises OpportuneError: with code ``invalid_type`` when the value is neither
+        a generated model nor a mapping, and ``invalid_json`` when the value has no
+        JSON spelling or holds a non-text mapping key.
     """
     if isinstance(value, BaseModel):
         return _json(value)
     if not isinstance(value, Mapping):
         raise rejection(
-            "invalid_argument",
+            "invalid_type",
             f"{what} is neither a generated model nor a mapping: {type(value).__name__}",
         )
-    return _mapping_text(cast("Mapping[str, object]", value), what)
+    return _mapping_text(cast("Mapping[str, object]", value), what, key_error_code="invalid_json")
 
 
 def parse_rule(rule: Rule | Mapping[str, object]) -> Rule:
     """Read ``rule`` as this schema version's canonical :data:`Rule`.
 
-    A rule held as a generated model or the mapping a JSON body, a queue message or
-    a database column holds is validated by the Rust wire layer, which owns every
-    semantic check — a duration with days, an overlapping window, a duplicated
-    weekday, a sub-minute span — and the RFC 6901 pointer of the field at fault. The
-    answer is the canonical form with every default materialized and no object shared
-    with the argument.
+    Validates a rule already known to be at this build's ``SCHEMA_VERSION`` (such
+    as a current API request body or newly authored configuration), held as a
+    generated model or mapping. The Rust wire layer owns every semantic check
+    (a duration with days, an overlapping window, a duplicated weekday, a
+    sub-minute span) and the RFC 6901 pointer of the field at fault. The answer is
+    the canonical form with every default materialized and no object shared with
+    the argument.
 
-    A string, including JSON text, is refused rather than read as a document: a rule
-    a caller already holds as text is :func:`upgrade_rule`'s argument.
+    A string, including JSON text, is refused rather than read as a document.
+    Persisted rules stored with a recorded schema version (whether stored as JSON
+    text or re-serialized from a parsed JSON column) must go through
+    :func:`upgrade_rule` with their stored version.
 
     :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
-        document is not a version 1 rule, and ``invalid_argument`` when the argument
-        is neither a model nor a mapping.
+        document is not a valid rule for this schema version, ``invalid_type`` when
+        the argument is neither a model nor a mapping, and ``invalid_json`` when it
+        has no JSON spelling or holds a non-text mapping key.
     """
     text = _document(rule, "the rule")
     with translating():
@@ -1125,9 +1134,14 @@ def parse_rule(rule: Rule | Mapping[str, object]) -> Rule:
 def parse_calendar(calendar: CalendarSpec | Mapping[str, object]) -> CalendarSpec:
     """Read ``calendar`` as this schema version's canonical :data:`CalendarSpec`.
 
+    Validates a calendar already known to be at this build's ``SCHEMA_VERSION``.
+    Persisted calendars stored with a recorded schema version must go through
+    :func:`upgrade_calendar` with their stored version.
+
     :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
-        document is not a version 1 calendar, and ``invalid_argument`` when the
-        argument is neither a model nor a mapping.
+        document is not a valid calendar for this schema version, ``invalid_type``
+        when the argument is neither a model nor a mapping, and ``invalid_json``
+        when it has no JSON spelling or holds a non-text mapping key.
     """
     text = _document(calendar, "the calendar")
     with translating():
@@ -1138,9 +1152,14 @@ def parse_calendar(calendar: CalendarSpec | Mapping[str, object]) -> CalendarSpe
 def parse_goal(goal: Goal | Mapping[str, object]) -> Goal:
     """Read ``goal`` as this schema version's canonical :data:`Goal`.
 
+    Validates a goal already known to be at this build's ``SCHEMA_VERSION``.
+    Persisted goals stored with a recorded schema version must go through
+    :func:`upgrade_goal` with their stored version.
+
     :raises OpportuneError: with the wire layer's own ``code`` and ``path`` when the
-        document is not a version 1 goal, and ``invalid_argument`` when the argument
-        is neither a model nor a mapping.
+        document is not a valid goal for this schema version, ``invalid_type`` when
+        the argument is neither a model nor a mapping, and ``invalid_json`` when it
+        has no JSON spelling or holds a non-text mapping key.
     """
     text = _document(goal, "the goal")
     with translating():

@@ -1,17 +1,18 @@
 """The wire schema version and reading a rule, a working calendar and a goal as the
 canonical documents the wire layer writes.
 
-A caller loading a persisted or untrusted document should get the engine's own
-validation and its canonical spelling instead of a second validator written in
-Python. The parsers take the generated model or the mapping a JSON body, a queue
-message or a database column holds, hand the document to the Rust wire layer, and
-read the canonical answer back into the generated model, so the defaults, the
+A caller validating a current-version document (such as an API request body or
+newly authored configuration) gets the engine's own validation and canonical
+spelling instead of a second validator written in Python. The parsers take the
+generated model or a mapping, hand the document to the Rust wire layer, and read
+the canonical answer back into the generated model, so the defaults, the
 normalization, the error codes and the RFC 6901 pointers are the ones every other
 entry point answers with. The first case pins the version those documents carry
 against the constant the package states.
 
-A value held as JSON text is refused rather than sniffed: a caller with a stored
-document has :func:`opportune.upgrade_rule` and its siblings.
+A value held as JSON text is refused rather than sniffed: persisted documents
+stored with a recorded schema version go through :func:`opportune.upgrade_rule`
+and its siblings.
 """
 
 import json
@@ -28,6 +29,7 @@ from opportune import (
     Request,
     Requirement,
     find_availability,
+    http_status_for_error,
     parse_calendar,
     parse_goal,
     parse_rule,
@@ -175,10 +177,12 @@ def test_a_malformed_document_keeps_the_wire_layers_code_and_pointer() -> None:
     with pytest.raises(OpportuneError) as raised:
         parse_rule({"id": "r_min", "kind": "lead_time", "params": {"min": "1d"}})
     assert (raised.value.code, raised.value.path) == ("duration_contains_days", "/params/min")
+    assert http_status_for_error(raised.value) == 422
 
     with pytest.raises(OpportuneError) as raised:
         parse_calendar({"zone": "UTC", "holidays": ["2027-01-01", "2027-02-29"]})
     assert (raised.value.code, raised.value.path) == ("date_invalid", "/holidays/1")
+    assert http_status_for_error(raised.value) == 422
 
     with pytest.raises(OpportuneError) as raised:
         parse_goal(
@@ -190,14 +194,20 @@ def test_a_malformed_document_keeps_the_wire_layers_code_and_pointer() -> None:
             }
         )
     assert (raised.value.code, raised.value.path) == ("instant_not_aligned", "/candidates/0")
+    assert http_status_for_error(raised.value) == 422
 
 
-def test_a_string_is_refused_rather_than_read_as_a_document() -> None:
-    stored = json.dumps(STORED_RULE)
+@pytest.mark.parametrize(
+    "bad_input",
+    [json.dumps(STORED_RULE), [STORED_RULE], 42, None],
+    ids=["json-string", "list", "int", "none"],
+)
+def test_a_non_mapping_is_refused_with_invalid_type_and_422(bad_input: Any) -> None:
     for parse in (parse_rule, parse_calendar, parse_goal):
         with pytest.raises(OpportuneError) as raised:
-            parse(stored)  # pyright: ignore[reportArgumentType]
-        assert raised.value.code == "invalid_argument", parse.__name__
+            parse(bad_input)
+        assert raised.value.code == "invalid_type", parse.__name__
+        assert http_status_for_error(raised.value) == 422, parse.__name__
 
 
 def test_a_preset_builds_a_rule_the_parser_accepts() -> None:
@@ -225,7 +235,8 @@ def test_a_nested_mapping_key_that_is_not_text_is_refused() -> None:
     with pytest.raises(OpportuneError) as raised:
         parse_goal(document)
 
-    assert raised.value.code == "invalid_argument"
+    assert raised.value.code == "invalid_json"
+    assert http_status_for_error(raised.value) == 422
     assert "key that is not text" in raised.value.message
 
 
@@ -243,4 +254,5 @@ def test_a_model_whose_nested_mapping_key_is_not_text_is_refused() -> None:
         parse_goal(goal)
 
     assert raised.value.code == "invalid_json"
+    assert http_status_for_error(raised.value) == 422
     assert "by_participant" in raised.value.message
