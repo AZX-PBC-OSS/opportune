@@ -226,3 +226,195 @@ test("safeParse returns the canonical document, or the rejection it earned", () 
   assert.equal(notText.ok, false);
   assert.equal(notText.error.code, "invalid_type", "a string is refused, not sniffed");
 });
+
+test("nested non-plain values, functions, symbols, and undefined array entries are rejected with invalid_type", () => {
+  class TravelOverride {
+    constructor() {
+      this.before = "15m";
+      this.after = "15m";
+    }
+  }
+
+  const cases = [
+    [
+      "nested Map in goal travel.by_participant",
+      parseGoal,
+      safeParseGoal,
+      {
+        ...STORED_GOAL,
+        parts: [
+          {
+            ...STORED_GOAL.parts[0],
+            travel: {
+              before: "0h",
+              after: "0h",
+              by_participant: new Map([["ana", { before: "15m", after: "15m" }]]),
+            },
+          },
+        ],
+      },
+    ],
+    [
+      "nested Set in goal tags",
+      parseGoal,
+      safeParseGoal,
+      {
+        ...STORED_GOAL,
+        parts: [{ ...STORED_GOAL.parts[0], tags: new Set(["interview"]) }],
+      },
+    ],
+    [
+      "nested Date in goal search_window",
+      parseGoal,
+      safeParseGoal,
+      {
+        ...STORED_GOAL,
+        search_window: [new Date("2027-03-09T15:00Z"), "2027-03-10T15:00Z"],
+      },
+    ],
+    [
+      "nested RegExp in rule who selector",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, who: /ana/ },
+    ],
+    [
+      "nested class instance in goal travel",
+      parseGoal,
+      safeParseGoal,
+      {
+        ...STORED_GOAL,
+        parts: [{ ...STORED_GOAL.parts[0], travel: new TravelOverride() }],
+      },
+    ],
+    [
+      "nested URL in rule params",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, params: { min: new URL("https://example.com") } },
+    ],
+    [
+      "nested Error in rule params",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, params: { min: new Error("boom") } },
+    ],
+    [
+      "nested typed array in calendar holidays",
+      parseCalendar,
+      safeParseCalendar,
+      { ...STORED_CALENDAR, holidays: new Uint8Array([1, 2]) },
+    ],
+    [
+      "nested boxed primitive in rule when selector",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, when: new Boolean(true) },
+    ],
+    [
+      "function property in rule",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, who: () => true },
+    ],
+    [
+      "symbol property in rule",
+      parseRule,
+      safeParseRule,
+      { ...STORED_RULE, who: Symbol("host") },
+    ],
+    [
+      "function element inside calendar holidays list",
+      parseCalendar,
+      safeParseCalendar,
+      { ...STORED_CALENDAR, holidays: [() => "2027-01-01"] },
+    ],
+    [
+      "symbol element inside calendar holidays list",
+      parseCalendar,
+      safeParseCalendar,
+      { ...STORED_CALENDAR, holidays: [Symbol("holiday")] },
+    ],
+    [
+      "undefined element inside calendar holidays list",
+      parseCalendar,
+      safeParseCalendar,
+      { ...STORED_CALENDAR, holidays: [undefined] },
+    ],
+  ];
+
+  for (const [label, parse, safeParse, input] of cases) {
+    const error = assertRejection(() => parse(input), "invalid_type", null);
+    assert.equal(httpStatusForError(error), 422, label);
+
+    const result = safeParse(input);
+    assert.equal(result.ok, false, label);
+    assert.equal(result.error.code, "invalid_type", label);
+    assert.equal(result.error.path, null, label);
+    assert.equal(httpStatusForError(result.error), 422, label);
+  }
+});
+
+test("optional undefined object properties remain accepted", () => {
+  assert.deepEqual(parseRule({ ...STORED_RULE, who: undefined }), CANONICAL_RULE);
+  assert.deepEqual(safeParseRule({ ...STORED_RULE, who: undefined }), {
+    ok: true,
+    value: CANONICAL_RULE,
+  });
+  assert.deepEqual(parseCalendar({ ...STORED_CALENDAR, holidays: undefined }), CANONICAL_CALENDAR);
+  assert.deepEqual(parseGoal({ ...STORED_GOAL, display_zone: undefined }), CANONICAL_GOAL);
+});
+
+test("a throwing getter nested inside a document fails with invalid_json", () => {
+  const boom = new Error("getter exploded");
+  const params = {};
+  Object.defineProperty(params, "min", {
+    enumerable: true,
+    get() {
+      throw boom;
+    },
+  });
+  const doc = { ...STORED_RULE, params };
+
+  const error = assertRejection(() => parseRule(doc), "invalid_json", null);
+  assert.equal(httpStatusForError(error), 422);
+  assert.equal(error.cause, boom);
+
+  const result = safeParseRule(doc);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "invalid_json");
+  assert.equal(result.error.path, null);
+  assert.equal(httpStatusForError(result.error), 422);
+  assert.equal(result.error.cause, boom);
+});
+
+test("a malformed rule shape inside an internally tagged union reports invalid_type at document root", () => {
+  const malformed = { id: "r", kind: "lead_time", params: { min: 42 } };
+
+  const error = assertRejection(() => parseRule(malformed), "invalid_type", null);
+  assert.equal(httpStatusForError(error), 422);
+
+  const result = safeParseRule(malformed);
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "invalid_type");
+  assert.equal(result.error.path, null);
+  assert.equal(httpStatusForError(result.error), 422);
+});
+
+test("cycles and BigInt values still report invalid_json without overflowing the stack", () => {
+  const cyclic = { ...STORED_RULE };
+  cyclic.self = cyclic;
+
+  for (const [label, input] of [
+    ["cyclic plain object", cyclic],
+    ["nested BigInt", { ...STORED_RULE, params: { min: 1n } }],
+  ]) {
+    const error = assertRejection(() => parseRule(input), "invalid_json", null);
+    assert.equal(httpStatusForError(error), 422, label);
+
+    const result = safeParseRule(input);
+    assert.equal(result.ok, false, label);
+    assert.equal(result.error.code, "invalid_json", label);
+    assert.equal(httpStatusForError(result.error), 422, label);
+  }
+});

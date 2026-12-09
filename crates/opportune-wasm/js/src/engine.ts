@@ -36,7 +36,16 @@ import { wasmModule } from "#wasm";
 
 import { OpportuneError, configurationRejection, httpStatusForError, reason, rejection } from "./errors.js";
 import { SCHEMA_VERSION } from "./constants.js";
-import { asPlainRecord, asRecord, documentText, optionsOf, readDocument, typeName, utf8Text } from "./json.js";
+import {
+  asPlainRecord,
+  asRecord,
+  assertPlainJsonObject,
+  documentText,
+  optionsOf,
+  readDocument,
+  typeName,
+  utf8Text,
+} from "./json.js";
 import { translated, type WasmEngine } from "./wasm.js";
 import type {
   CalendarSpec,
@@ -596,11 +605,12 @@ export type ParseResult<T> =
 /**
  * `value` as the canonical document `upgrade` reads back.
  *
- * Non-plain values (primitives, arrays, `Map`, `Set`, class instances) are
- * refused up front with `invalid_type` rather than serialized as `{}` or a JSON
- * string: a `Map` would otherwise serialize to `{}` and surface a misleading
- * `missing_field` for `kind`, and a string holding persisted JSON text belongs
- * to {@link upgradeRule} and its siblings rather than being sniffed here.
+ * Non-plain values (primitives, arrays, `Map`, `Set`, `Date`, `RegExp`, `URL`,
+ * `Error`, typed arrays, boxed primitives, class instances, functions, symbols,
+ * and `undefined` list entries) are refused up front with `invalid_type` at the
+ * root and at any nested position rather than silently serialized as `{}`, `null`,
+ * or omitted. A string holding persisted JSON text belongs to {@link upgradeRule}
+ * and its siblings rather than being sniffed here.
  *
  * Plain objects are written as JSON and handed to the wire layer's own parser
  * and canonicaliser under this package's schema version, so the answer is the
@@ -615,12 +625,7 @@ function canonical<T extends object>(
   what: string,
   upgrade: (json: string, fromVersion: number) => string,
 ): T {
-  if (asPlainRecord(value) === undefined) {
-    throw rejection(
-      "invalid_type",
-      `${what} is a document of fields, not a value of type ${typeName(value)}`,
-    );
-  }
+  assertPlainJsonObject(value, what);
   return readDocument<T>(upgrade(documentText(value, what), SCHEMA_VERSION));
 }
 
@@ -629,11 +634,14 @@ function canonical<T extends object>(
  *
  * Validates a plain object already known to be at this build's `SCHEMA_VERSION`
  * (such as a current API request body or newly authored configuration). The Rust
- * wire layer owns every semantic check: a duration with days, an overlapping
- * window, a duplicated weekday or a sub-minute span is rejected with its own code
- * and the RFC 6901 pointer of the field. The answer is a fresh object with every
- * default materialized, so the caller's value can change afterwards without
- * changing the rule.
+ * wire layer owns every semantic check: domain validation errors (a duration with
+ * days, an overlapping window, a duplicated weekday, or a sub-minute span) carry
+ * their own code and the exact RFC 6901 field pointer (for example,
+ * `/params/min`). Serde shape errors inside internally tagged or untagged unions
+ * (`Rule`, `Term`, `LeadTimeMax`) point to the enclosing object (`path: null` at
+ * the document root). The answer is a fresh object with every default
+ * materialized, so the caller's value can change afterwards without changing the
+ * rule.
  *
  * Persisted rules stored with a recorded schema version (whether stored as JSON
  * text or re-serialized from a parsed JSON column) must go through
@@ -641,8 +649,8 @@ function canonical<T extends object>(
  *
  * @throws OpportuneError when the value is not a valid rule for this schema
  *   version, carrying the wire layer's `code` and `path`. Strings (including JSON
- *   text) and non-plain objects are rejected with `invalid_type` rather than
- *   sniffed.
+ *   text) and non-plain objects (top-level or nested) are rejected with
+ *   `invalid_type` rather than sniffed or silently emptied.
  */
 export function parseRule(value: unknown): Rule {
   return canonical<Rule>(value, "the rule", upgradeRule);

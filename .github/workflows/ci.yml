@@ -140,7 +140,7 @@ jobs:
         # otherwise downloads the pinned musl toolchain from scratch twice per run.
         uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
-          tool: cargo-deny
+          tool: cargo-deny@0.20.2
 
       - name: Cargo deny (default and minimal allow-lists)
         # Runs both the --all-features --locked check (deny.toml) and the
@@ -150,6 +150,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13"
           enable-cache: true
 
       - name: Sync development tools
@@ -374,7 +375,7 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
-          tool: nextest
+          tool: nextest@0.9.152
 
       - name: Cargo nextest
         run: cargo nextest run --locked --all-features --profile ci
@@ -416,6 +417,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-python: true
 
@@ -523,15 +525,15 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install wasm-pack
-        # Pinned, unlike the `nextest` installs elsewhere in these workflows, because
-        # this tool decides the bytes of an artefact rather than only how it is tested:
-        # each wasm-pack release downloads one fixed binaryen, so its version is what
-        # runs the `-Oz` pass that writes `pkg/opportune_wasm_bg.wasm`. An unpinned
-        # "latest" moves that optimiser — and therefore the module's size and its glue
-        # — with no diff in this repository, against the budget `wasm-size-budget.json`
-        # commits and the baseline it records. Bump it deliberately, the way
-        # `rust-toolchain.toml` is bumped; Dependabot tracks action SHAs, not `tool:`
-        # inputs.
+        # Pinned, like the other CLI tool installs in these workflows, and especially
+        # important here because this tool decides the bytes of an artefact rather than
+        # only how it is tested: each wasm-pack release downloads one fixed binaryen,
+        # so its version is what runs the `-Oz` pass that writes
+        # `pkg/opportune_wasm_bg.wasm`. An unpinned "latest" moves that optimiser (and
+        # therefore the module's size and its glue) with no diff in this repository,
+        # against the budget `wasm-size-budget.json` commits and the baseline it
+        # records. Bump it deliberately, the way `rust-toolchain.toml` is bumped;
+        # Dependabot tracks action SHAs, not `tool:` inputs.
         uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
         with:
           tool: wasm-pack@0.15.1
@@ -692,6 +694,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.13.13"
           enable-cache: true
           cache-python: true
 

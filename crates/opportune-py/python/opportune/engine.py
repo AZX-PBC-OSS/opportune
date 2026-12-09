@@ -1053,9 +1053,12 @@ def parse_rule(rule: Rule | Mapping[str, object]) -> Rule:
     as a current API request body or newly authored configuration), held as a
     generated model or mapping. The Rust wire layer owns every semantic check
     (a duration with days, an overlapping window, a duplicated weekday, a
-    sub-minute span) and the RFC 6901 pointer of the field at fault. The answer is
-    the canonical form with every default materialized and no object shared with
-    the argument.
+    sub-minute span): domain and semantic validation failures carry exact
+    RFC 6901 field pointers (such as ``/params/min``), while serde shape errors
+    inside internally tagged or untagged unions (``Rule``, ``Term``,
+    ``LeadTimeMax``) point to the enclosing object (``path is None`` at the
+    document root). The answer is the canonical form with every default
+    materialized and no object shared with the argument.
 
     A string, including JSON text, is refused rather than read as a document.
     Persisted rules stored with a recorded schema version (whether stored as JSON

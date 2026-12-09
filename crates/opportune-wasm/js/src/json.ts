@@ -58,6 +58,116 @@ export function asPlainRecord(value: unknown): Record<string, unknown> | undefin
 }
 
 /**
+ * Verifies that `value` is a plain JSON object tree containing only plain JSON
+ * objects, arrays, and JSON primitives (plus optional `undefined` object
+ * properties, which `JSON.stringify` omits).
+ *
+ * Unlike {@link documentText}, which lets `JSON.stringify` turn nested `Map`,
+ * `Set`, `Date`, `RegExp`, `URL`, `Error`, typed arrays, boxed primitives, and
+ * class instances into `{}` or drop functions/symbols and turn `undefined` list
+ * elements into `null`, this guard rejects those shapes up front with
+ * `invalid_type`. Cycles and `BigInt` values are left for {@link documentText}
+ * to reject with `invalid_json`, and throwing property getters are wrapped as
+ * `invalid_json` with their original `cause`.
+ *
+ * @param what the document being checked, named in the message.
+ * @throws OpportuneError with code `invalid_type` for non-plain objects,
+ *   functions, symbols, or `undefined` array elements, and `invalid_json` when
+ *   reading a property or element throws.
+ */
+export function assertPlainJsonObject(value: unknown, what: string): void {
+  try {
+    const root = asPlainRecord(value);
+    if (root === undefined) {
+      throw rejection(
+        "invalid_type",
+        `${what} is a document of fields, not a value of type ${typeName(value)}`,
+      );
+    }
+
+    const visited = new Set<object>([root]);
+    const stack: Array<Record<string, unknown> | unknown[]> = [root];
+
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) {
+        continue;
+      }
+
+      if (Array.isArray(current)) {
+        for (let index = 0; index < current.length; index += 1) {
+          const entry: unknown = current[index];
+          if (entry === undefined) {
+            throw rejection(
+              "invalid_type",
+              `${what} must contain only plain JSON values, not a list entry of type ${typeName(entry)}`,
+            );
+          }
+          visitNestedJsonValue(entry, what, visited, stack);
+        }
+      } else {
+        for (const key of Object.keys(current)) {
+          const entry: unknown = current[key];
+          if (entry === undefined) {
+            continue;
+          }
+          visitNestedJsonValue(entry, what, visited, stack);
+        }
+      }
+    }
+  } catch (cause) {
+    if (cause instanceof OpportuneError) {
+      throw cause;
+    }
+    throw rejection(
+      "invalid_json",
+      `${what} has no JSON spelling: ${reason(cause)}`,
+      cause,
+    );
+  }
+}
+
+/** Validates one nested value and pushes plain containers onto `stack` once. */
+function visitNestedJsonValue(
+  entry: unknown,
+  what: string,
+  visited: Set<object>,
+  stack: Array<Record<string, unknown> | unknown[]>,
+): void {
+  if (entry === null) {
+    return;
+  }
+  const kind = typeof entry;
+  if (kind === "string" || kind === "number" || kind === "boolean" || kind === "bigint") {
+    return;
+  }
+  if (kind === "function" || kind === "symbol") {
+    throw rejection(
+      "invalid_type",
+      `${what} must contain only plain JSON values, not a value of type ${typeName(entry)}`,
+    );
+  }
+  if (Array.isArray(entry)) {
+    if (!visited.has(entry)) {
+      visited.add(entry);
+      stack.push(entry);
+    }
+    return;
+  }
+  const nested = asPlainRecord(entry);
+  if (nested === undefined) {
+    throw rejection(
+      "invalid_type",
+      `${what} must contain only plain JSON values, not a value of type ${typeName(entry)}`,
+    );
+  }
+  if (!visited.has(nested)) {
+    visited.add(nested);
+    stack.push(nested);
+  }
+}
+
+/**
  * `value` as the noun a message calls it: `null`, `list`, `map`, `string`, `date`.
  *
  * `typeof null` is `"object"` and an array is an object too, so both are named as the

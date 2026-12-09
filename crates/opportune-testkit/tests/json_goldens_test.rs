@@ -428,6 +428,34 @@ fn the_corpus_pins_both_truncations() {
     );
 }
 
+/// The corpus carries at least one offered event whose civil date in the event
+/// zone differs from its civil date in the display zone, so cross-language parity
+/// exercises distinct `event_date` and `display_date` values.
+#[test]
+fn the_corpus_pins_distinct_event_and_display_dates() {
+    let corpus = committed();
+    let has_distinct_dates = corpus.iter().any(|(_, golden)| {
+        let response: serde_json::Value =
+            serde_json::from_str(&golden.response).expect("a committed response is JSON");
+        response["offers"].as_array().is_some_and(|offers| {
+            offers.iter().any(|offer| {
+                offer["events"].as_array().is_some_and(|events| {
+                    events.iter().any(|event| {
+                        let event_date = event["event_date"].as_str();
+                        let display_date = event["display_date"].as_str();
+                        event_date.is_some() && display_date.is_some() && event_date != display_date
+                    })
+                })
+            })
+        })
+    });
+    assert!(
+        has_distinct_dates,
+        "the committed golden corpus must contain at least one offered event where \
+         `event_date != display_date`"
+    );
+}
+
 #[test]
 fn the_corpus_pins_the_bundled_time_zone_database() {
     for (path, golden) in committed() {

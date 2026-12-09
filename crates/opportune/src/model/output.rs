@@ -301,6 +301,12 @@ pub struct Response {
 
 /// The versions every response reports, so a stored answer can be recognised
 /// later.
+///
+/// Before `1.0`, minor releases may add required response fields without
+/// incrementing [`Meta::schema`] (for example, `0.4.0` added required
+/// `event_date` and `display_date` fields to [`OfferEvent`] under
+/// `SCHEMA_VERSION = 1`). Discard stored pre-`0.4.0` responses or key cached
+/// answers by [`Meta::engine`] across pre-`1.0` upgrades.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Meta {
@@ -313,6 +319,12 @@ pub struct Meta {
 }
 
 /// The response schema version this crate produces.
+///
+/// Before `1.0`, minor releases (such as `0.4.0`, which added required
+/// `event_date` and `display_date` fields on [`OfferEvent`]) may add required
+/// response fields under `SCHEMA_VERSION = 1`. Callers that persist responses
+/// across pre-`1.0` minor upgrades should discard pre-`0.4.0` stored responses
+/// or key them by [`Meta::engine`].
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// The answer to checking one proposed booking: whether it can be booked, and if
