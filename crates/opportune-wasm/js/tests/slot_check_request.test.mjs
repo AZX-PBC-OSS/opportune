@@ -379,3 +379,126 @@ test("the confirmation sugar is the pure presets subpath's own", () => {
     singleSlotGoal("30m", { all: [person("ana")] }, { zone: "UTC" }),
   );
 });
+
+test("toSlotCheckRequest preserves unknown request and goal keys for wire rejection", () => {
+  const afterHoursProposal = {
+    events: [{ part: "main", start: "2027-03-09T20:00Z", assignment: [["ana"]] }],
+  };
+  const baseRequest = {
+    now: "2027-03-09T15:00Z",
+    goal: singleGoal("30m", { all: [person("ana")] }, {
+      zone: "UTC",
+      searchWindow: ["2027-03-09T15:00Z", "2027-03-09T22:00Z"],
+    }),
+    participants: [{ id: "ana", zone: "UTC", calendar: [] }],
+  };
+  const hours = [businessHours("mon-fri", "09:00-17:00")];
+
+  // With the field spelled properly, the rule runs and rejects the after-hours booking.
+  const enforced = checkSlot(toSlotCheckRequest({ ...baseRequest, rules: hours }, afterHoursProposal));
+  assert.equal(enforced.valid, false);
+  assert.ok(
+    enforced.reasons.some((finding) => finding.code === "outside_window"),
+    "the business hours rule rejects a booking outside the window",
+  );
+
+  // With a misspelled `rule` key, the projection leaves it in place so the wire
+  // layer reports `unknown_field` instead of silently confirming without the rule.
+  const misspelled = toSlotCheckRequest({ ...baseRequest, rule: hours }, afterHoursProposal);
+  assert.ok(Object.hasOwn(misspelled, "rule"), "unknown top-level key survives projection");
+  const requestError = assertRejection(() => checkSlot(misspelled), "unknown_field", null);
+  assert.match(requestError.message, /\brule\b/, "the rejection names the misspelled key");
+
+  // Unknown keys on `goal` likewise reach the wire and fail at `/goal`.
+  const withUnknownGoalKey = toSlotCheckRequest(
+    { ...baseRequest, goal: { ...baseRequest.goal, bogus: 1 } },
+    afterHoursProposal,
+  );
+  assert.ok(Object.hasOwn(withUnknownGoalKey.goal, "bogus"), "unknown goal key survives projection");
+  const goalError = assertRejection(() => checkSlot(withUnknownGoalKey), "unknown_field", "/goal");
+  assert.match(goalError.message, /\bbogus\b/, "the rejection names the unknown goal key");
+});
+
+test("toSlotCheckRequest preserves own `__proto__` keys on request and goal", () => {
+  const proposal = confirmation().proposal;
+  const searchGoal = singleGoal("30m", { all: [person("ana")] }, {
+    zone: "UTC",
+    searchWindow: ["2027-03-09T15:00Z", "2027-03-09T18:00Z"],
+  });
+  const participants = confirmation().participants;
+
+  const requestBody = JSON.parse(
+    `{"now":"2027-03-09T15:00Z","goal":${JSON.stringify(searchGoal)},` +
+      `"participants":${JSON.stringify(participants)},"__proto__":{"stray":true}}`,
+  );
+  assert.ok(Object.hasOwn(requestBody, "__proto__"));
+  const projectedRequest = toSlotCheckRequest(requestBody, proposal);
+  assert.ok(Object.hasOwn(projectedRequest, "__proto__"), "own __proto__ survives on request");
+  assert.ok(!Object.hasOwn({}, "stray"), "projection does not mutate Object.prototype");
+  const requestError = assertRejection(() => checkSlot(projectedRequest), "unknown_field", null);
+  assert.match(requestError.message, /__proto__/);
+
+  const goalBody = JSON.parse(
+    `{"now":"2027-03-09T15:00Z","goal":{"parts":${JSON.stringify(searchGoal.parts)},` +
+      `"zone":"UTC","search_window":${JSON.stringify(searchGoal.search_window)},` +
+      `"__proto__":{"stray":true}},"participants":${JSON.stringify(participants)}}`,
+  );
+  assert.ok(Object.hasOwn(goalBody.goal, "__proto__"));
+  const projectedGoalRequest = toSlotCheckRequest(goalBody, proposal);
+  assert.ok(Object.hasOwn(projectedGoalRequest.goal, "__proto__"), "own __proto__ survives on goal");
+  assert.ok(!Object.hasOwn({}, "stray"), "goal projection does not mutate Object.prototype");
+  const goalError = assertRejection(() => checkSlot(projectedGoalRequest), "unknown_field", "/goal");
+  assert.match(goalError.message, /__proto__/);
+});
+
+test("toSlotCheckRequest rejects a stray own `proposal` key on the request", () => {
+  const proposal = confirmation().proposal;
+  const requestWithProposal = {
+    now: "2027-03-09T15:00Z",
+    goal: confirmationGoal(),
+    participants: confirmation().participants,
+    proposal: { events: [] },
+  };
+
+  for (const project of [toSlotCheckRequest, presetToSlotCheckRequest]) {
+    const error = assertRejection(() => project(requestWithProposal, proposal), "unknown_field", null);
+    assert.match(error.message, /\bproposal\b/);
+  }
+});
+
+test("toSlotCheckRequest wraps throwing getters on request and goal as invalid_json", () => {
+  const proposal = confirmation().proposal;
+
+  const rulesFailure = new TypeError("the stored rules could not be read");
+  const withThrowingRules = {
+    now: "2027-03-09T15:00Z",
+    goal: confirmationGoal(),
+  };
+  Object.defineProperty(withThrowingRules, "rules", {
+    enumerable: true,
+    get() {
+      throw rulesFailure;
+    },
+  });
+
+  const goalFailure = new TypeError("the stored goal could not be read");
+  const withThrowingGoal = {
+    now: "2027-03-09T15:00Z",
+  };
+  Object.defineProperty(withThrowingGoal, "goal", {
+    enumerable: true,
+    get() {
+      throw goalFailure;
+    },
+  });
+
+  for (const project of [toSlotCheckRequest, presetToSlotCheckRequest]) {
+    const rulesError = assertRejection(() => project(withThrowingRules, proposal), "invalid_json", null);
+    assert.ok(rulesError instanceof PresetError);
+    assert.equal(rulesError.cause, rulesFailure);
+
+    const goalError = assertRejection(() => project(withThrowingGoal, proposal), "invalid_json", null);
+    assert.ok(goalError instanceof PresetError);
+    assert.equal(goalError.cause, goalFailure);
+  }
+});

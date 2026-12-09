@@ -18,7 +18,7 @@ a handler written for the package's own exception would miss.
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from opportune._models import (
     AtLeastTerm,
@@ -39,7 +39,7 @@ from opportune._models import (
     Travel,
 )
 from opportune.engine import SelectorInput
-from opportune.errors import rejected_argument, rejection
+from opportune.errors import INVALID_REQUEST, as_model, rejected_argument, rejection
 
 
 def single_goal(
@@ -144,43 +144,23 @@ def to_slot_check_request(
     Both documents are read as the generated model or as the mapping one is stored
     or received as.
 
-    :raises OpportuneError: with code ``invalid_argument`` when either value is not a
-        document the generated models read; the model's findings stay on
-        ``__cause__``.
+    :raises OpportuneError: with code ``invalid_request`` (answered ``422`` by
+        :func:`~opportune.http_status_for_error`) when either value is not a
+        document the generated models read. A refused mapping carries structured
+        findings in ``.errors`` with RFC 6901 field pointers and chains the
+        model's :class:`pydantic.ValidationError` as ``__cause__``.
     """
-    search = _read_document(request, Request, "the request")
+    search = as_model(request, Request, "the request", INVALID_REQUEST)
     return SlotCheckRequest(
         now=search.now,
         goal=SlotCheckGoal(parts=search.goal.parts, zone=search.goal.zone),
-        proposal=_read_document(proposal, Proposal, "the proposal"),
+        proposal=as_model(proposal, Proposal, "the proposal", INVALID_REQUEST),
         participants=search.participants,
         rules=search.rules,
         occurrences=search.occurrences,
         exclude_event_keys=search.exclude_event_keys,
         calendars=search.calendars,
     )
-
-
-def _read_document[Model: BaseModel](value: object, model: type[Model], what: str) -> Model:
-    """``value`` as ``model``, or the rejection naming the field at fault.
-
-    A request or a proposal arrives as the generated model, as the mapping a stored
-    or received document is, or as neither, which the model itself refuses. That
-    refusal is this package's ``invalid_argument`` rather than a bare
-    ``pydantic.ValidationError``, and the model's findings stay on the ``__cause__``.
-
-    :raises OpportuneError: with code ``invalid_argument`` when ``value`` is not a
-        ``model``.
-    """
-    try:
-        return model.model_validate(value)
-    except ValidationError as cause:
-        finding = cause.errors(include_url=False)[0]
-        where = "/".join(str(part) for part in finding["loc"]) or "the document"
-        raise rejection(
-            "invalid_argument",
-            f"{what} is not a {model.__name__} (`{where}`: {finding['msg']})",
-        ) from cause
 
 
 def _one_or_more(stated: str | Sequence[str], where: str) -> list[str]:

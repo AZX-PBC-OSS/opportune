@@ -26,6 +26,7 @@ from opportune import (
     Travel,
     at_least,
     find_availability,
+    http_status_for_error,
     offer_assigned_hosts,
     offer_calendar_unknown,
     offer_display_date,
@@ -623,7 +624,12 @@ def test_to_slot_check_request_preserves_occurrences_for_caps() -> None:
 
 
 def test_to_slot_check_request_refuses_a_document_it_cannot_project() -> None:
-    """Neither a model nor a mapping, or one the models refuse, is the package's error."""
+    """Malformed request and proposal inputs surface as 422 `invalid_request` rejections.
+
+    Non-mappings are refused with no field findings, malformed mappings carry RFC 6901
+    pointers and chain the underlying `ValidationError`, and discriminated-union rules
+    strip Pydantic's internal arm tag from both `.errors` and `.message`.
+    """
     request = Request(
         now="2027-03-09T15:00Z",
         goal=single_goal(
@@ -638,15 +644,68 @@ def test_to_slot_check_request_refuses_a_document_it_cannot_project() -> None:
         events=[ProposalEvent(part="main", start="2027-03-09T15:00Z", assignment=[["ana"]])]
     )
 
-    for document in (None, 5, "not a request", {}, {"now": request.now}):
+    for bad_request in (None, 5, "not a request"):
         with pytest.raises(OpportuneError) as raised:
-            to_slot_check_request(document, proposal)  # pyright: ignore[reportArgumentType]
-        assert raised.value.code == "invalid_argument", repr(document)
-        assert "the request is not a Request" in raised.value.message, raised.value.message
-        assert isinstance(raised.value.__cause__, ValidationError)
+            to_slot_check_request(bad_request, proposal)  # pyright: ignore[reportArgumentType]
+        exc = raised.value
+        assert exc.code == "invalid_request", repr(bad_request)
+        assert http_status_for_error(exc) == 422
+        assert exc.errors == []
+        assert "neither a Request nor a mapping" in exc.message, exc.message
+
+    for bad_proposal in (None, 5, "not a proposal"):
+        with pytest.raises(OpportuneError) as raised:
+            to_slot_check_request(request, bad_proposal)  # pyright: ignore[reportArgumentType]
+        exc = raised.value
+        assert exc.code == "invalid_request", repr(bad_proposal)
+        assert http_status_for_error(exc) == 422
+        assert exc.errors == []
+        assert "neither a Proposal nor a mapping" in exc.message, exc.message
+
+    for bad_mapping in ({}, {"now": request.now}):
+        with pytest.raises(OpportuneError) as raised:
+            to_slot_check_request(bad_mapping, proposal)
+        exc = raised.value
+        assert exc.code == "invalid_request", repr(bad_mapping)
+        assert http_status_for_error(exc) == 422
+        assert "the request is not a Request" in exc.message, exc.message
+        assert exc.errors
+        assert all(
+            finding.path is not None and finding.path.startswith("/") for finding in exc.errors
+        ), exc.errors
+        assert isinstance(exc.__cause__, ValidationError)
 
     with pytest.raises(OpportuneError) as raised:
         to_slot_check_request(request, {"events": [{"part": "main"}]})
-    assert raised.value.code == "invalid_argument"
-    assert "the proposal is not a Proposal" in raised.value.message
-    assert isinstance(raised.value.__cause__, ValidationError)
+    exc = raised.value
+    assert exc.code == "invalid_request"
+    assert http_status_for_error(exc) == 422
+    assert "the proposal is not a Proposal" in exc.message
+    assert {finding.path for finding in exc.errors} == {
+        "/events/0/assignment",
+        "/events/0/start",
+    }, exc.errors
+    assert isinstance(exc.__cause__, ValidationError)
+
+    malformed_window_request: dict[str, object] = {
+        **request.model_dump(by_alias=True, exclude_none=True),
+        "rules": [
+            {
+                "id": "hours",
+                "kind": "window",
+                "params": {"weekly": {"mon-fri": ["09:00-17:00"]}},
+            }
+        ],
+    }
+    with pytest.raises(OpportuneError) as raised:
+        to_slot_check_request(malformed_window_request, proposal)
+    exc = raised.value
+    assert exc.code == "invalid_request"
+    assert http_status_for_error(exc) == 422
+    assert [finding.path for finding in exc.errors] == ["/rules/0/params/zone"], exc.errors
+    assert "/rules/0/params/zone" in exc.message, exc.message
+    assert "window" not in exc.message, exc.message
+    assert all(
+        finding.path is not None and "window" not in finding.path for finding in exc.errors
+    ), exc.errors
+    assert isinstance(exc.__cause__, ValidationError)

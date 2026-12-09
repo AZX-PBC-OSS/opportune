@@ -26,7 +26,7 @@
  * caller's booking silently rather than fail.
  */
 
-import { rejection } from "./errors.js";
+import { OpportuneError, reason, rejection } from "./errors.js";
 import { asRecord, optionsOf, typeName } from "./json.js";
 import type {
   AtLeastTerm,
@@ -164,69 +164,147 @@ export function singleSlotGoal(
 }
 
 /**
+ * The four `Request` fields a `SlotCheckRequest` has no place for.
+ *
+ * The wire layer reads a confirmation with `deny_unknown_fields`, so only these
+ * search-only fields are dropped; every other own key survives to the wire.
+ */
+const SEARCH_ONLY_REQUEST_FIELDS = [
+  "weights",
+  "limit",
+  "explain",
+  "cursor",
+] as const satisfies readonly Exclude<keyof Request, keyof SlotCheckRequest>[];
+
+/**
+ * The four `Goal` fields a `SlotCheckGoal` has no place for.
+ */
+const SEARCH_ONLY_GOAL_FIELDS = [
+  "search_window",
+  "grid",
+  "candidates",
+  "display_zone",
+] as const satisfies readonly Exclude<keyof Goal, keyof SlotCheckGoal>[];
+
+/**
+ * A lookup set for `fields`, whose type parameter fails compilation whenever any
+ * key in the expected difference was left out of `fields`.
+ */
+function exactKeySet<Missing extends never>(
+  fields: readonly Exclude<string, Missing>[],
+): ReadonlySet<string> {
+  return new Set(fields);
+}
+
+const SEARCH_ONLY_REQUEST_KEY_SET = exactKeySet<
+  Exclude<
+    Exclude<keyof Request, keyof SlotCheckRequest>,
+    (typeof SEARCH_ONLY_REQUEST_FIELDS)[number]
+  >
+>(SEARCH_ONLY_REQUEST_FIELDS);
+
+const SEARCH_ONLY_GOAL_KEY_SET = exactKeySet<
+  Exclude<
+    Exclude<keyof Goal, keyof SlotCheckGoal>,
+    (typeof SEARCH_ONLY_GOAL_FIELDS)[number]
+  >
+>(SEARCH_ONLY_GOAL_FIELDS);
+
+type ProjectedGoal = Omit<Goal, (typeof SEARCH_ONLY_GOAL_FIELDS)[number]>;
+type ProjectedSlotCheckRequest = Omit<
+  Request,
+  (typeof SEARCH_ONLY_REQUEST_FIELDS)[number] | "goal"
+> & {
+  goal: ProjectedGoal;
+  proposal: Proposal;
+};
+
+/**
  * `request` and `proposal` as the confirmation document `checkSlot` reads.
  *
  * A search request is wider than a confirmation: it also carries the search
  * window, grid, candidate starts, display zone, weights, limit, explanation and
- * cursor that confirmation ignores. This projection copies the fields the check
- * reads and drops the rest, so a route that already holds the search request can
- * confirm an offer without naming every shared field a second time. The arrays and
- * calendars are passed through, not copied: the result is one document to hand to
- * the engine, and a deep copy would cost a second request's worth of allocation on
- * every confirmation.
+ * cursor that confirmation ignores. Only those search-only fields are dropped.
+ * Every other own enumerable member on `request` and `request.goal` is carried
+ * across by definition (including an own `__proto__` member from `JSON.parse`),
+ * so a misspelled or unknown key still reaches the wire as `unknown_field`
+ * rather than disappearing silently. The arrays and calendars are passed through,
+ * not copied: the result is one document to hand to the engine, and a deep copy
+ * would cost a second request's worth of allocation on every confirmation.
  *
  * @throws OpportuneError with code `invalid_type` when `request` is not an object
- *   with a `goal` whose `parts` is a list, or when `proposal` is not an object.
+ *   with a `goal` whose `parts` is a list, or when `proposal` is not an object;
+ *   `unknown_field` when `request` already carries its own `proposal` key; or
+ *   `invalid_json` when reading a member of `request`, `request.goal` or `proposal`
+ *   throws.
  */
 export function toSlotCheckRequest(request: Request, proposal: Proposal): SlotCheckRequest {
-  const stated = asRecord(request);
-  if (stated === undefined) {
-    throw rejection(
-      "invalid_type",
-      `\`toSlotCheckRequest\` reads a request, an object with a \`goal\`, not \`${typeName(request)}\``,
-    );
-  }
-  const goal = asRecord(stated["goal"]);
-  if (goal === undefined) {
-    throw rejection(
-      "invalid_type",
-      "`toSlotCheckRequest` reads a request's `goal`, an object with `parts` and `zone`, " +
-        `not \`${typeName(stated["goal"])}\``,
-    );
-  }
-  const parts = goal["parts"];
-  if (!Array.isArray(parts)) {
-    throw rejection(
-      "invalid_type",
-      "`toSlotCheckRequest` reads a request's `goal.parts` as a list, " +
-        `not \`${typeName(parts)}\``,
-    );
-  }
-  if (asRecord(proposal) === undefined) {
-    throw rejection(
-      "invalid_type",
-      `\`toSlotCheckRequest\` reads a proposal, an object with \`events\`, not \`${typeName(proposal)}\``,
-    );
-  }
+  try {
+    const stated = asRecord(request);
+    if (stated === undefined) {
+      throw rejection(
+        "invalid_type",
+        `\`toSlotCheckRequest\` reads a request, an object with a \`goal\`, not \`${typeName(request)}\``,
+      );
+    }
+    const rawGoal = stated["goal"];
+    const goal = asRecord(rawGoal);
+    if (goal === undefined) {
+      throw rejection(
+        "invalid_type",
+        "`toSlotCheckRequest` reads a request's `goal`, an object with `parts` and `zone`, " +
+          `not \`${typeName(rawGoal)}\``,
+      );
+    }
+    const parts = goal["parts"];
+    if (!Array.isArray(parts)) {
+      throw rejection(
+        "invalid_type",
+        "`toSlotCheckRequest` reads a request's `goal.parts` as a list, " +
+          `not \`${typeName(parts)}\``,
+      );
+    }
+    if (asRecord(proposal) === undefined) {
+      throw rejection(
+        "invalid_type",
+        `\`toSlotCheckRequest\` reads a proposal, an object with \`events\`, not \`${typeName(proposal)}\``,
+      );
+    }
+    if (Object.hasOwn(stated, "proposal")) {
+      throw rejection(
+        "unknown_field",
+        "`toSlotCheckRequest` reads a search request without `proposal`: pass the proposal as the second argument",
+      );
+    }
 
-  const {
-    now,
-    participants,
-    rules,
-    occurrences,
-    exclude_event_keys: excludeEventKeys,
-    calendars,
-  } = request;
-  return {
-    ...(calendars == null ? {} : { calendars }),
-    ...(excludeEventKeys == null ? {} : { exclude_event_keys: excludeEventKeys }),
-    goal: { parts, zone: request.goal.zone },
-    now,
-    ...(occurrences == null ? {} : { occurrences }),
-    ...(participants == null ? {} : { participants }),
-    proposal,
-    ...(rules == null ? {} : { rules }),
-  };
+    // Define each kept member via `Object.fromEntries` rather than assignment so an
+    // own `__proto__` key from `JSON.parse` stays an own property for the wire to reject.
+    const projectedGoal: unknown = Object.fromEntries(
+      Object.entries(goal).filter(([key]) => !SEARCH_ONLY_GOAL_KEY_SET.has(key)),
+    );
+    const projected: unknown = Object.fromEntries([
+      ...Object.entries(stated).filter(
+        ([key]) => key !== "goal" && !SEARCH_ONLY_REQUEST_KEY_SET.has(key),
+      ),
+      ["goal", projectedGoal],
+      ["proposal", proposal],
+    ]);
+    // Every search-only key on `Request` and `Goal` was removed (enforced bidirectionally
+    // against `SlotCheckRequest` and `SlotCheckGoal` above), `goal` and `proposal` were
+    // set, and any remaining unknown keys survive for wire `deny_unknown_fields` validation.
+    return projected as ProjectedSlotCheckRequest;
+  } catch (cause) {
+    if (cause instanceof OpportuneError) {
+      throw cause;
+    }
+    // Reading a member is part of building the document. Keep a throwing getter or
+    // proxy on the caller's side of the boundary, as `JSON.stringify` does.
+    throw rejection(
+      "invalid_json",
+      `the request has no JSON spelling: ${reason(cause)}`,
+      cause,
+    );
+  }
 }
 
 /** `stated` as the list of strings it spells, rejecting mappings or non-lists. */
