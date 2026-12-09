@@ -1095,8 +1095,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `Offer::to_proposal` is the bridge between the two calls: the click that books a
 slot hands the offer straight back, and `check_slot` answers every failing reason
-with `valid: false` rather than one error. A malformed proposal — an unknown
-part, the wrong number of terms or hosts — is a typed error instead; see
+with `valid: false` rather than one error. Each call takes one `SlotCheckRequest`.
+The examples project the search with `Request::to_slot_check`,
+`to_slot_check_request`, and `toSlotCheckRequest`; a confirmation built without a
+search uses `SlotCheckGoal::single`, `single_slot_goal`, or `singleSlotGoal` for
+its one-part goal. A malformed proposal — an unknown part, the wrong number of
+terms or hosts — is a typed error instead; see
 [`check_slot` and proposals](api.md#check_slot-and-proposals).
 
 ### Python

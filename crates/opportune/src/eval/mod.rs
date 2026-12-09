@@ -276,8 +276,8 @@ pub(crate) fn search_settings_resolved<'a>(
     })
 }
 
-/// Resolves a single proposed booking, judging the booking's own range rather
-/// than the search window, which `check_slot` ignores.
+/// Resolves a single proposed booking over the booking's own range. A
+/// `SlotCheckRequest` carries no search window.
 ///
 /// # Errors
 /// Returns the failures [`core_settings`] documents, and [`Error::PartCount`] for a
@@ -327,7 +327,7 @@ pub(crate) fn slot_settings_resolved<'a>(
 /// the event zone, and every participant's rules, windows and caps.
 ///
 /// A search judges its padded search window; `check_slot` judges the proposed
-/// booking, because it ignores the search window. `cap_blocked_over` names the
+/// booking, whose request carries no search window. `cap_blocked_over` names the
 /// span the precomputed `cap_blocked` set covers, or `None` when no caller will
 /// ask which starts a cap has already used up: a confirmation judges its one
 /// start against the caps themselves, so it does not pay for a set it never
@@ -702,7 +702,7 @@ pub(crate) fn padded_range(goal: &Goal, part: &Part) -> Result<MinuteSpan, Error
 
 /// The range a single proposed booking is judged over: its occupied span plus the
 /// largest travel either side, which is where its windows and blackouts must be
-/// resolved. `check_slot` ignores the search window, so the range follows the
+/// resolved. A confirmation carries no search window, so the range follows the
 /// booking.
 ///
 /// Like a search's, the range reaches the first minute past the last supported

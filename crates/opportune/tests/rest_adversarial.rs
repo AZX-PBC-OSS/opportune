@@ -544,7 +544,7 @@ fn check_slot_rejects_an_attendee_rest_conflict() {
 
 #[test]
 fn check_slot_reads_rest_outside_the_search_window() {
-    // `check_slot` ignores the search window, so a proposed Monday-evening
+    // A confirmation carries no search window, so a proposed Monday-evening
     // booking must be judged against Tuesday's early meeting even though no
     // search over the window would ever consider Monday.
     let evening = utc(MONDAY, 19, 0);

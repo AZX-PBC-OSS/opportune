@@ -549,7 +549,8 @@ impl RangesQuery {
 /// # Edge case: confirming a start outside the search window
 ///
 /// The hulls are planned from `Goal::search_window` and cover only instants inside
-/// it, but `check_slot` ignores that window. A reschedule, drag-and-drop or "book
+/// it, but a confirmation carries no window of its own: a `SlotCheckRequest`
+/// has no search fields. A reschedule, drag-and-drop or "book
 /// this instead" flow may confirm a start outside it: plan a second `RangesQuery`
 /// whose `goal.search_window` contains that start, then repeat the initial fetch
 /// and event-key closure above. The search's hulls do not travel with the

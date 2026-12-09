@@ -131,8 +131,8 @@ impl Engine {
     }
 
     /// Checks one proposed booking against the same rules, calendars and caps
-    /// [`Engine::find_availability`] uses, ignoring the grid and the search
-    /// window.
+    /// [`Engine::find_availability`] uses, from a confirmation with no grid or
+    /// search window.
     ///
     /// A [`SlotCheckRequest`] carries only what confirmation depends on: its
     /// structure, its requirement, the proposed booking, and the configured limits
@@ -262,8 +262,9 @@ impl Engine {
     /// by the participants an occurrence names. Evaluate the closed request against
     /// a consistent provider snapshot.
     ///
-    /// The hulls cover only instants inside the query's `goal.search_window`, but
-    /// `check_slot` ignores that window. To confirm a start outside it, call
+    /// The hulls cover only instants inside the query's `goal.search_window`, and
+    /// a confirmation carries no window of its own: a `SlotCheckRequest` has no
+    /// search fields. To confirm a start outside it, call
     /// `required_ranges` again with a query whose `goal.search_window` contains the
     /// proposed start and repeat the same initial fetch and event-key closure;
     /// reusing the search's hulls can read a blocked minute or a spent cap as free.

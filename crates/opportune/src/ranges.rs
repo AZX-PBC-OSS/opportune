@@ -33,8 +33,8 @@
 //! against a consistent provider snapshot.
 //!
 //! Both hulls are planned from `Goal::search_window` and cover only instants
-//! inside it. `check_slot` ignores the search window, so confirming an instant
-//! outside it needs a second `RangesQuery` whose window contains that instant,
+//! inside it. A `SlotCheckRequest` carries no search window, so confirming an
+//! instant outside the search's window needs a second `RangesQuery` containing it,
 //! followed by the same initial fetch and event-key closure; the search's hulls do
 //! not travel with the confirmation.
 //!

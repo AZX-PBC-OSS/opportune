@@ -367,8 +367,8 @@ pub struct SlotCheck {
     /// generation: the request-scoped passes (shape, rules, horizons) produce
     /// the same findings [`Engine::validate`](crate::Engine::validate) reports.
     /// The search-only `no_candidate_in_window` warning is absent, because
-    /// `check_slot` judges one proposed start and ignores the grid and the search
-    /// window.
+    /// `check_slot` judges one proposed start from a `SlotCheckRequest`, which
+    /// carries no grid and no search window.
     pub warnings: Vec<Diagnostic>,
     /// The versions the answer was produced from.
     pub meta: Meta,
