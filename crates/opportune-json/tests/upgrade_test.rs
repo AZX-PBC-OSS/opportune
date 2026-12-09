@@ -61,6 +61,84 @@ fn a_stored_goal_upgrades_to_its_canonical_version_one_json() {
     assert_eq!(upgrade_goal(&canonical, 1).unwrap(), canonical);
 }
 
+/// A stored goal that leaves a travel direction out, or writes it as `null`, is
+/// the goal that states the zero duration, and that canonical goal is a fixed
+/// point.
+#[test]
+fn every_spelling_of_no_travel_upgrades_to_the_same_canonical_goal() {
+    let goal = |travel: &str| {
+        format!(
+            r#"{{
+              "parts": [{{ "duration": "45m",
+                           "requirement": {{ "all": [{{ "person": "ana" }}] }},
+                           "travel": {travel} }}],
+              "search_window": ["2027-03-09T15:00Z", "2027-03-10T15:00Z"],
+              "zone": "UTC"
+            }}"#
+        )
+    };
+    let expected = upgrade_goal(GOAL, 1).expect("a version 1 goal upgrades");
+    assert!(
+        expected.contains(r#""travel":{"before":"0h","after":"0h","by_participant":{}}"#),
+        "the canonical goal states the zero travel: {expected}"
+    );
+
+    for travel in [
+        "{}",
+        r#"{ "before": null, "after": null }"#,
+        r#"{ "before": "0m", "after": "0m" }"#,
+    ] {
+        let canonical = upgrade_goal(&goal(travel), 1).expect("a version 1 goal upgrades");
+        assert_eq!(canonical, expected, "travel: {travel}");
+        assert_eq!(
+            upgrade_goal(&canonical, 1).expect("the canonical form re-reads"),
+            canonical,
+            "the canonical form of {travel} is not a fixed point",
+        );
+    }
+}
+
+/// A one-sided participant override canonicalises its omitted or null direction
+/// to an explicit zero without inheriting the part's travel.
+#[test]
+fn a_one_sided_override_upgrades_to_an_explicit_zero_direction() {
+    let goal = |override_travel: &str| {
+        format!(
+            r#"{{
+              "parts": [{{ "duration": "45m",
+                           "requirement": {{ "all": [{{ "person": "ana" }}] }},
+                           "travel": {{ "before": "20m", "after": "25m",
+                                        "by_participant": {{ "ana": {override_travel} }} }} }}],
+              "search_window": ["2027-03-09T15:00Z", "2027-03-10T15:00Z"],
+              "zone": "UTC"
+            }}"#
+        )
+    };
+    let mut expected = None;
+
+    for override_travel in [
+        r#"{ "before": "15m" }"#,
+        r#"{ "before": "15m", "after": null }"#,
+        r#"{ "before": "15m", "after": "0m" }"#,
+    ] {
+        let canonical = upgrade_goal(&goal(override_travel), 1).expect("the goal upgrades");
+        assert!(
+            canonical.contains(
+                r#""travel":{"before":"20m","after":"25m","by_participant":{"ana":{"before":"15m","after":"0h"}}}"#
+            ),
+            "the override states its zero after direction: {canonical}"
+        );
+        assert_eq!(
+            upgrade_goal(&canonical, 1).expect("the canonical goal re-reads"),
+            canonical
+        );
+        match &expected {
+            None => expected = Some(canonical),
+            Some(expected) => assert_eq!(&canonical, expected, "override: {override_travel}"),
+        }
+    }
+}
+
 #[test]
 fn an_unsupported_version_is_rejected_before_the_document_is_read() {
     for version in [0, 2, 99] {

@@ -199,6 +199,78 @@ def test_field_service_travel_composes_with_clearance_and_exempts_customer() -> 
     ]
 
 
+def test_a_participant_travel_entry_defaults_the_direction_it_omits() -> None:
+    """An override's omitted direction is no travel, not the part's direction.
+
+    The part needs 20 minutes either side and joe's own entry says only 15 minutes
+    before. The omitted direction must be zero rather than inherited: joe holds the
+    single 15-minute span before the booking, where the part's own travel holds two.
+    """
+    engine = Engine()
+
+    def request(travel: Travel) -> Request:
+        return Request(
+            now="2027-03-06T12:00Z",
+            goal=Goal(
+                zone="UTC",
+                search_window=("2027-03-09T15:00Z", "2027-03-09T17:00Z"),
+                parts=[
+                    Part(
+                        id="visit",
+                        duration="30m",
+                        requirement=Requirement(all=[person("joe")]),
+                        travel=travel,
+                    )
+                ],
+            ),
+            participants=[Participant(id="joe", role="host", zone="UTC", calendar=[])],
+        )
+
+    one_sided = engine.find_availability(
+        request(
+            Travel(
+                before="20m",
+                after="20m",
+                by_participant={"joe": ParticipantTravel(before="15m")},
+            )
+        )
+    )
+    explicit = engine.find_availability(
+        request(
+            Travel(
+                before="20m",
+                after="20m",
+                by_participant={"joe": ParticipantTravel(before="15m", after="0m")},
+            )
+        )
+    )
+    assert one_sided == explicit, "an omitted direction is the zero direction"
+    assert _holds(one_sided.offers[0]) == ["travel joe 2027-03-09T14:45Z..2027-03-09T15:00Z"]
+
+    explicit_none_request = request(
+        Travel(
+            before="20m",
+            after="20m",
+            by_participant={"joe": ParticipantTravel(before="15m", after=None)},
+        )
+    )
+    dumped = json.loads(explicit_none_request.model_dump_json(by_alias=True, exclude_none=True))
+    assert dumped["goal"]["parts"][0]["travel"]["by_participant"]["joe"] == {"before": "15m"}, (
+        "exclude_none drops an explicit None on a nested override"
+    )
+    explicit_none = engine.find_availability(explicit_none_request)
+    assert explicit_none == one_sided, (
+        "explicit None on a nested override matches omitting the direction"
+    )
+    assert _holds(explicit_none.offers[0]) == _holds(one_sided.offers[0])
+
+    overridden = engine.find_availability(request(Travel(before="20m", after="20m")))
+    assert _holds(overridden.offers[0]) == [
+        "travel joe 2027-03-09T14:40Z..2027-03-09T15:00Z",
+        "travel joe 2027-03-09T15:30Z..2027-03-09T15:50Z",
+    ], "the part's 20m after is what the override does not inherit"
+
+
 def test_split_and_per_weekday_working_hours() -> None:
     engine = Engine()
     request = Request(

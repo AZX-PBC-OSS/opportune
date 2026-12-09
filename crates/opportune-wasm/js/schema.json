@@ -1176,21 +1176,33 @@
     },
     "ParticipantTravel": {
       "additionalProperties": false,
-      "description": "One participant's travel, replacing the part's travel in both directions.",
+      "description": "One participant's travel, replacing the part's travel in both directions.\n\nAn entry replaces both directions for its participant: a direction the entry\nleaves out, or writes as `null`, is no travel, not the part's `before` or\n`after`.",
       "properties": {
         "after": {
-          "description": "Travel needed after the event.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "0m",
+          "description": "Travel needed after the event. Absent or `null` means no travel."
         },
         "before": {
-          "description": "Travel needed before the event.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "0m",
+          "description": "Travel needed before the event. Absent or `null` means no travel."
         }
       },
-      "required": [
-        "before",
-        "after"
-      ],
       "title": "ParticipantTravel",
       "type": "object"
     },
@@ -2300,15 +2312,31 @@
     },
     "Travel": {
       "additionalProperties": false,
-      "description": "Travel the new booking needs, in each direction, with per-participant\noverrides.",
+      "description": "Travel the new booking needs, in each direction, with per-participant\noverrides.\n\nA direction the document leaves out, or writes as `null`, is no travel.",
       "properties": {
         "after": {
-          "description": "Travel needed after the event, for participants without an override.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "0m",
+          "description": "Travel needed after the event, for participants without an override.\nAbsent or `null` means no travel."
         },
         "before": {
-          "description": "Travel needed before the event, for participants without an override.",
-          "type": "string"
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "0m",
+          "description": "Travel needed before the event, for participants without an override.\nAbsent or `null` means no travel."
         },
         "by_participant": {
           "anyOf": [
@@ -2326,10 +2354,6 @@
           "description": "Per-participant travel, keyed by participant ID."
         }
       },
-      "required": [
-        "before",
-        "after"
-      ],
       "title": "Travel",
       "type": "object"
     },

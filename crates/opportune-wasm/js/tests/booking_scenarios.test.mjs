@@ -704,6 +704,49 @@ test("field-service travel composes exact minutes with clearance and exempts the
   );
 });
 
+test("a participant travel entry defaults the direction it leaves out to no travel", () => {
+  // The part needs 20m either side, and joe's own entry says only 15m before.
+  // The omitted direction is no travel for joe, not the part's 20m: joe holds the
+  // single 15m span before the booking, where the part's own travel would hold
+  // two.
+  const engine = new Engine();
+  const request = (travel) => ({
+    now: "2027-03-06T12:00Z",
+    goal: {
+      zone: "UTC",
+      search_window: ["2027-03-09T15:00Z", "2027-03-09T17:00Z"],
+      parts: [{
+        id: "visit",
+        duration: "30m",
+        requirement: { all: [person("joe")] },
+        travel,
+      }],
+    },
+    participants: [{ id: "joe", role: "host", zone: "UTC", calendar: [] }],
+  });
+
+  const oneSided = engine.findAvailability(request({
+    before: "20m",
+    after: "20m",
+    by_participant: { joe: { before: "15m" } },
+  }));
+  const explicit = engine.findAvailability(request({
+    before: "20m",
+    after: "20m",
+    by_participant: { joe: { before: "15m", after: "0m" } },
+  }));
+  assert.deepEqual(oneSided, explicit, "an omitted direction is the zero direction");
+  assert.deepEqual(holds(oneSided.offers[0]), [
+    "travel joe 2027-03-09T14:45Z..2027-03-09T15:00Z",
+  ]);
+
+  const overridden = engine.findAvailability(request({ before: "20m", after: "20m" }));
+  assert.deepEqual(holds(overridden.offers[0]), [
+    "travel joe 2027-03-09T14:40Z..2027-03-09T15:00Z",
+    "travel joe 2027-03-09T15:30Z..2027-03-09T15:50Z",
+  ], "the part's 20m after is what the override does not inherit");
+});
+
 test("single-query optional resource tiering distinguishes slots with and without a free room", () => {
   // With `at_least: 0` on the room term, one `findAvailability` call returns every
   // slot where the requirement's team is free AND reports in `eligible[2]` which

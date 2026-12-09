@@ -298,7 +298,7 @@ const EVERY_DEFAULT_NULL = {
         tags: null,
         duration: "30m",
         requirement: { all: [{ person: "ana" }] },
-        travel: { before: "0m", after: "0m", by_participant: null },
+        travel: { before: null, after: null, by_participant: null },
       },
     ],
     search_window: ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -335,6 +335,20 @@ test("an explicit null on a defaulted field is the default the specification sta
   assert.deepEqual(
     answer.warnings.map((warning) => [warning.code, warning.path]),
     [["no_candidate_in_window", "/goal/search_window"]],
+  );
+
+  // A null travel direction is the direction left out, not a shape failure.
+  const withoutTravel = {
+    ...EVERY_DEFAULT_NULL,
+    goal: {
+      ...EVERY_DEFAULT_NULL.goal,
+      parts: EVERY_DEFAULT_NULL.goal.parts.map((part) => ({ ...part, travel: {} })),
+    },
+  };
+  assert.equal(
+    answerJson(engine, EVERY_DEFAULT_NULL),
+    answerJson(engine, withoutTravel),
+    "a null travel direction is the same document as leaving it out",
   );
 
   // A list written as `null` is the empty list: a participant written that way is a

@@ -643,18 +643,22 @@ export interface PersonTerm {
  * Travel the new booking needs, in each direction, with per-participant
  * overrides.
  *
+ * A direction the document leaves out, or writes as `null`, is no travel.
+ *
  * This interface was referenced by `Schema`'s JSON-Schema
  * via the `definition` "Travel".
  */
 export interface Travel {
   /**
    * Travel needed after the event, for participants without an override.
+   * Absent or `null` means no travel.
    */
-  after: string;
+  after?: string | null;
   /**
    * Travel needed before the event, for participants without an override.
+   * Absent or `null` means no travel.
    */
-  before: string;
+  before?: string | null;
   /**
    * Per-participant travel, keyed by participant ID.
    */
@@ -665,18 +669,22 @@ export interface Travel {
 /**
  * One participant's travel, replacing the part's travel in both directions.
  *
+ * An entry replaces both directions for its participant: a direction the entry
+ * leaves out, or writes as `null`, is no travel, not the part's `before` or
+ * `after`.
+ *
  * This interface was referenced by `Schema`'s JSON-Schema
  * via the `definition` "ParticipantTravel".
  */
 export interface ParticipantTravel {
   /**
-   * Travel needed after the event.
+   * Travel needed after the event. Absent or `null` means no travel.
    */
-  after: string;
+  after?: string | null;
   /**
-   * Travel needed before the event.
+   * Travel needed before the event. Absent or `null` means no travel.
    */
-  before: string;
+  before?: string | null;
 }
 /**
  * The working hours became a `window` rule.

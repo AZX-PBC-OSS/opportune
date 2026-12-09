@@ -46,7 +46,7 @@ EVERY_DEFAULT_NULL: dict[str, Any] = {
                 "tags": None,
                 "duration": "30m",
                 "requirement": {"all": [{"person": "ana"}]},
-                "travel": {"before": "0m", "after": "0m", "by_participant": None},
+                "travel": {"before": None, "after": None, "by_participant": None},
             }
         ],
         "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -96,7 +96,7 @@ THE_SAME_REQUEST_OMITTED: dict[str, Any] = {
             {
                 "duration": "30m",
                 "requirement": {"all": [{"person": "ana"}]},
-                "travel": {"before": "0m", "after": "0m"},
+                "travel": {},
             }
         ],
         "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -122,7 +122,7 @@ EVERY_DEFAULT_NULL_LISTS: dict[str, Any] = {
                 "tags": None,
                 "duration": "30m",
                 "requirement": {"all": [{"person": "ana"}]},
-                "travel": {"before": "0m", "after": "0m", "by_participant": None},
+                "travel": {"before": None, "after": None, "by_participant": None},
             }
         ],
         "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -144,7 +144,7 @@ THE_SAME_REQUEST_WITH_NULL_LISTS_OMITTED: dict[str, Any] = {
             {
                 "duration": "30m",
                 "requirement": {"all": [{"person": "ana"}]},
-                "travel": {"before": "0m", "after": "0m"},
+                "travel": {},
             }
         ],
         "search_window": ["2027-03-09T15:00Z", "2027-03-09T16:00Z"],
@@ -504,6 +504,31 @@ def test_a_provider_status_outside_the_three_fails_safe_in_a_search() -> None:
     assert not engine.find_availability(request("workingElsewhere")).offers, (
         "a status the engine does not know fails safe as busy, never as free time"
     )
+
+
+def test_travel_directions_default_to_no_travel() -> None:
+    """A travel object a caller builds or a document leaves empty needs no travel.
+
+    Both directions default to the zero duration and admit ``None``, so a caller who
+    has no value writes one model and the engine reads the direction as no travel.
+    A participant entry defaults the same way, in both directions.
+    """
+    travel = _models.Travel()
+    assert (travel.before, travel.after) == ("0m", "0m")
+    assert travel.by_participant == {}
+
+    participant = _models.ParticipantTravel()
+    assert (participant.before, participant.after) == ("0m", "0m")
+
+    read = _models.Travel.model_validate(
+        {"before": None, "by_participant": {"ana": {"after": None}}}
+    )
+    assert read.before is None, "an explicit null stays the absent the binding drops"
+    assert read.after == "0m", "an omitted direction is the zero duration"
+    assert read.by_participant is not None
+    ana = read.by_participant["ana"]
+    assert ana.before == "0m"
+    assert ana.after is None
 
 
 def test_a_model_carrying_none_answers_as_the_field_omitted() -> None:

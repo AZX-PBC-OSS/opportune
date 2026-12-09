@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::WireSpan;
 use super::participant::{WireCalendarSpec, WireOccurrence, WireParticipant};
@@ -179,13 +179,27 @@ pub struct AtLeastTerm {
 
 /// Travel the new booking needs, in each direction, with per-participant
 /// overrides.
+///
+/// A direction the document leaves out, or writes as `null`, is no travel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WireTravel {
     /// Travel needed before the event, for participants without an override.
+    /// Absent or `null` means no travel.
+    #[serde(
+        default = "default_travel_duration",
+        deserialize_with = "deserialize_travel_duration"
+    )]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
     pub before: String,
     /// Travel needed after the event, for participants without an override.
+    /// Absent or `null` means no travel.
+    #[serde(
+        default = "default_travel_duration",
+        deserialize_with = "deserialize_travel_duration"
+    )]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
     pub after: String,
     /// Per-participant travel, keyed by participant ID.
     #[serde(default, deserialize_with = "deserialize_null_default")]
@@ -194,14 +208,43 @@ pub struct WireTravel {
 }
 
 /// One participant's travel, replacing the part's travel in both directions.
+///
+/// An entry replaces both directions for its participant: a direction the entry
+/// leaves out, or writes as `null`, is no travel, not the part's `before` or
+/// `after`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct WireParticipantTravel {
-    /// Travel needed before the event.
+    /// Travel needed before the event. Absent or `null` means no travel.
+    #[serde(
+        default = "default_travel_duration",
+        deserialize_with = "deserialize_travel_duration"
+    )]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
     pub before: String,
-    /// Travel needed after the event.
+    /// Travel needed after the event. Absent or `null` means no travel.
+    #[serde(
+        default = "default_travel_duration",
+        deserialize_with = "deserialize_travel_duration"
+    )]
+    #[cfg_attr(feature = "schema", schemars(transform = null_as_default))]
     pub after: String,
+}
+
+/// The duration a travel field carries when the document leaves it out.
+const ZERO_TRAVEL_DURATION: &str = "0m";
+
+/// The duration a travel field holds when the document leaves it out: none.
+fn default_travel_duration() -> String {
+    ZERO_TRAVEL_DURATION.to_owned()
+}
+
+/// Reads a travel duration that defaults to none.
+fn deserialize_travel_duration<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_else(default_travel_duration))
 }
 
 /// A booking a caller proposes to confirm.
