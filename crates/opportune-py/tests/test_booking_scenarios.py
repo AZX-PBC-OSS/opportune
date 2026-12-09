@@ -51,6 +51,7 @@ from opportune import (
     person,
     presets,
     single_goal,
+    to_slot_check_request,
     upgrade_calendar,
     upgrade_goal,
     upgrade_rule,
@@ -183,7 +184,9 @@ def test_field_service_travel_composes_with_clearance_and_exempts_customer() -> 
 
     # Confirmed booking agrees on the exact travel holds, while a start inside
     # the prior job's travel-after span fails citing that job's event_key.
-    confirmed = engine.check_slot(request, offer_to_proposal(response.offers[0]))
+    confirmed = engine.check_slot(
+        to_slot_check_request(request, offer_to_proposal(response.offers[0]))
+    )
     assert confirmed.valid is True
     assert [
         f"{h.kind} {h.participant} {h.span[0]}..{h.span[1]}" for h in confirmed.reserve
@@ -192,7 +195,7 @@ def test_field_service_travel_composes_with_clearance_and_exempts_customer() -> 
     too_soon = Proposal(
         events=[ProposalEvent(part="visit", start="2027-03-08T20:15Z", assignment=[["bob"]])]
     )
-    refused = engine.check_slot(request, too_soon)
+    refused = engine.check_slot(to_slot_check_request(request, too_soon))
     assert refused.valid is False
     assert [(r.code, r.participant, r.event_key) for r in refused.reasons] == [
         ("blocked", "bob", "job-101")
@@ -415,11 +418,16 @@ def test_multi_resource_sales_call_and_single_query_optional_room_tiering() -> N
         ]
     )
     with pytest.raises(OpportuneError) as rejected:
-        engine.check_slot(optional_req, with_room_proposal)
+        engine.check_slot(to_slot_check_request(optional_req, with_room_proposal))
     assert rejected.value.code == "proposal_host_count"
-    assert rejected.value.path == "/events/0/assignment/2"
+    assert rejected.value.path == "/proposal/events/0/assignment/2"
 
-    assert engine.check_slot(make_request(1, room_busy=True), with_room_proposal).valid is True
+    assert (
+        engine.check_slot(
+            to_slot_check_request(make_request(1, room_busy=True), with_room_proposal)
+        ).valid
+        is True
+    )
 
 
 def test_conference_pool_window_and_event_type_caps() -> None:
@@ -615,7 +623,7 @@ def test_provider_ids_correlate_through_adapters_and_last_second_check_slot(
             ProposalEvent(part="panel", start="2027-03-09T15:00Z", assignment=[["ana"], ["bo"]])
         ]
     )
-    clash = engine.check_slot(request, clash_proposal)
+    clash = engine.check_slot(to_slot_check_request(request, clash_proposal))
     assert clash.valid is False
     bo_reason = next(r for r in clash.reasons if r.participant == "bo")
     assert bo_reason.code == "blocked"
@@ -624,8 +632,10 @@ def test_provider_ids_correlate_through_adapters_and_last_second_check_slot(
 
     # Last-second confirmation on an offered slot succeeds, then detects a fresh clash.
     chosen = offer_to_proposal(listed.offers[0])
-    assert engine.check_slot(request, chosen).valid is True
-    assert json.loads(engine.check_slot_json(request, chosen))["valid"] is True
+    assert engine.check_slot(to_slot_check_request(request, chosen)).valid is True
+    assert (
+        json.loads(engine.check_slot_json(to_slot_check_request(request, chosen)))["valid"] is True
+    )
 
     race_block = _block(
         offer_start(listed.offers[0]),
@@ -644,7 +654,7 @@ def test_provider_ids_correlate_through_adapters_and_last_second_check_slot(
             request.participants[1],
         ],
     )
-    raced_check = engine.check_slot(raced, chosen)
+    raced_check = engine.check_slot(to_slot_check_request(raced, chosen))
     assert raced_check.valid is False
     assert [(r.code, r.participant, r.event_key) for r in raced_check.reasons] == [
         ("blocked", "ana", "race-booking-99")
@@ -656,7 +666,7 @@ def test_provider_ids_correlate_through_adapters_and_last_second_check_slot(
             ProposalEvent(part="panel", start="2027-03-10T18:05Z", assignment=[["ana"], ["bo"]])
         ]
     )
-    assert engine.check_slot(request, off_grid).valid is True
+    assert engine.check_slot(to_slot_check_request(request, off_grid)).valid is True
 
 
 def test_stored_rules_goals_and_calendars_round_trip_for_document_stores() -> None:

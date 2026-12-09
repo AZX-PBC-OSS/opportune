@@ -1151,7 +1151,9 @@ assert [(hold.participant, hold.span) for hold in opportune.offer_reserve(offer)
     ("bob", ("2027-03-08T21:55Z", "2027-03-08T22:20Z")),
 ]
 
-confirmed = opportune.check_slot(request, opportune.offer_to_proposal(offer))
+confirmed = opportune.check_slot(
+    opportune.to_slot_check_request(request, opportune.offer_to_proposal(offer))
+)
 assert confirmed.valid
 
 too_soon = opportune.Proposal(
@@ -1161,7 +1163,7 @@ too_soon = opportune.Proposal(
         )
     ]
 )
-refused = opportune.check_slot(request, too_soon)
+refused = opportune.check_slot(opportune.to_slot_check_request(request, too_soon))
 assert not refused.valid
 assert (refused.reasons[0].code, refused.reasons[0].event_key) == ("blocked", "job-101")
 ```
@@ -2534,7 +2536,7 @@ keep_cy = opportune.Proposal(
         )
     ]
 )
-refused = opportune.check_slot(request([]), keep_cy)
+refused = opportune.check_slot(opportune.to_slot_check_request(request([]), keep_cy))
 assert not refused.valid
 capped = next(reason for reason in refused.reasons or [] if reason.code == "cap_reached")
 assert (capped.participant, capped.rule) == ("cy", "daily_limit")
@@ -2545,7 +2547,9 @@ after = opportune.find_availability(request(["evt_move"]))
 assert starts(after) == ["2027-06-15T11:00Z"]
 assert after.offers[0].events[0].eligible[1] == ["ana", "bo", "cy"]
 assert opportune.offer_assigned_hosts(after.offers[0]) == ["dana", "ana", "cy"]
-confirmed = opportune.check_slot(request(["evt_move"]), opportune.offer_to_proposal(after.offers[0]))
+confirmed = opportune.check_slot(
+    opportune.to_slot_check_request(request(["evt_move"]), opportune.offer_to_proposal(after.offers[0]))
+)
 assert confirmed.valid
 ```
 
@@ -3062,7 +3066,7 @@ proposal = opportune.Proposal(
         )
     ]
 )
-refused = engine.check_slot(request, proposal)
+refused = engine.check_slot(opportune.to_slot_check_request(request, proposal))
 assert not refused.valid
 assert any(
     (reason.participant, reason.code, reason.rule) == ("bob", "outside_window", "hours")

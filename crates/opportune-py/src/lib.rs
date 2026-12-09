@@ -141,9 +141,19 @@ mod tests {
       "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
     }"#;
 
-    /// The booking [`REQUEST`] offers, at the first candidate start.
-    const PROPOSAL: &str = r#"{
-      "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+    /// The confirmation of the booking [`REQUEST`] offers, at the first candidate
+    /// start: the same goal and participants without the search window, because a
+    /// confirmation carries only what it reads.
+    const CONFIRMATION: &str = r#"{
+      "now": "2027-03-09T15:00Z",
+      "goal": {
+        "parts": [{ "duration": "30m", "requirement": { "all": [{ "person": "ana" }] } }],
+        "zone": "UTC"
+      },
+      "proposal": {
+        "events": [{ "part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]] }]
+      },
+      "participants": [{ "id": "ana", "zone": "UTC", "calendar": [] }]
     }"#;
 
     /// A database directory carried with the core crate's own tests: a real `TZif`
@@ -372,7 +382,7 @@ mod tests {
 
             let checked = json(&string(
                 &engine
-                    .call_method1("check_slot_json", (REQUEST, PROPOSAL))
+                    .call_method1("check_slot_json", (CONFIRMATION,))
                     .expect("the proposal is checked"),
             ));
             assert_eq!(checked["valid"], true, "{checked}");
@@ -554,24 +564,90 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmation_carries_no_search_field() {
+        Python::initialize();
+        Python::attach(|py| {
+            // The goal a confirmation reads has no search window, grid, candidate
+            // list or display zone, so a search goal is refused at the object that
+            // carries the field rather than having it quietly dropped.
+            for (goal_field, document) in [
+                (
+                    "search_window",
+                    CONFIRMATION.replacen(
+                        r#""zone": "UTC""#,
+                        r#""search_window": ["2027-03-09T15:00Z", "2027-03-09T18:00Z"], "zone": "UTC""#,
+                        1,
+                    ),
+                ),
+                (
+                    "grid",
+                    CONFIRMATION.replacen(
+                        r#""zone": "UTC""#,
+                        r#""grid": { "step": "30m" }, "zone": "UTC""#,
+                        1,
+                    ),
+                ),
+                (
+                    "candidates",
+                    CONFIRMATION.replacen(
+                        r#""zone": "UTC""#,
+                        r#""candidates": ["2027-03-09T15:00Z"], "zone": "UTC""#,
+                        1,
+                    ),
+                ),
+                (
+                    "display_zone",
+                    CONFIRMATION.replacen(
+                        r#""zone": "UTC""#,
+                        r#""display_zone": "UTC", "zone": "UTC""#,
+                        1,
+                    ),
+                ),
+            ] {
+                let raised = engine(py)
+                    .call_method1("check_slot_json", (document,))
+                    .expect_err("a confirmation has no search goal field");
+                assert_eq!(code(py, &raised), "unknown_field", "{goal_field}");
+                assert_eq!(
+                    optional_attribute(raised.value(py).as_any(), "path").as_deref(),
+                    Some("/goal"),
+                    "the pointer names the object carrying `{goal_field}`"
+                );
+                assert!(
+                    attribute(raised.value(py).as_any(), "message").contains(goal_field),
+                    "the failure names `{goal_field}`"
+                );
+            }
+
+            // A search request is not a confirmation: it carries the request-level
+            // search fields the check never reads.
+            let raised = engine(py)
+                .call_method1("check_slot_json", (REQUEST,))
+                .expect_err("a search request is not a confirmation");
+            assert_eq!(code(py, &raised), "unknown_field");
+            assert_eq!(
+                optional_attribute(raised.value(py).as_any(), "path").as_deref(),
+                Some("/goal")
+            );
+        });
+    }
+
+    #[test]
     fn a_malformed_proposal_raises_the_pointer_into_it() {
         Python::initialize();
         Python::attach(|py| {
-            let proposal = r#"{
-              "events": [{
-                "part": "main",
-                "start": "2027-03-09T15:00Z",
-                "assignment": [["ana"], ["ana"]]
-              }]
-            }"#;
+            let document = CONFIRMATION.replace(
+                r#""assignment": [["ana"]]"#,
+                r#""assignment": [["ana"], ["ana"]]"#,
+            );
             let raised = engine(py)
-                .call_method1("check_slot_json", (REQUEST, proposal))
+                .call_method1("check_slot_json", (document,))
                 .expect_err("the goal has one term and the proposal lists two");
             assert_eq!(code(py, &raised), "proposal_term_count");
             assert_eq!(
                 optional_attribute(raised.value(py).as_any(), "path").as_deref(),
-                Some("/events/0/assignment"),
-                "the pointer names the field of the proposal that does not fit"
+                Some("/proposal/events/0/assignment"),
+                "the pointer names the proposal inside the confirmation"
             );
         });
     }

@@ -1030,38 +1030,38 @@ means "unknown", and every offer resting on that host carries the
 ```text
 engine = opportune.Engine(tzdb_dir=None, tzdb_version=None, limits=None)
 engine.find_availability(request) -> opportune.Response
-engine.check_slot(request, proposal) -> opportune.SlotCheck
+engine.check_slot(request: SlotCheckRequest) -> opportune.SlotCheck
 engine.validate(request) -> opportune.Diagnostics
 engine.required_ranges(query: RangesQuery | Request) -> opportune.RequiredRanges
 engine.find_availability_json(request) -> str
-engine.check_slot_json(request, proposal) -> str
+engine.check_slot_json(request: SlotCheckRequest) -> str
 engine.validate_json(request) -> str
 engine.required_ranges_json(query: RangesQuery | Request) -> str
 engine.find_availability_async(request) -> opportune.Response
-engine.check_slot_async(request, proposal) -> opportune.SlotCheck
+engine.check_slot_async(request: SlotCheckRequest) -> opportune.SlotCheck
 engine.validate_async(request) -> opportune.Diagnostics
 engine.required_ranges_async(query: RangesQuery | Request) -> opportune.RequiredRanges
 engine.find_availability_json_async(request) -> str
-engine.check_slot_json_async(request, proposal) -> str
+engine.check_slot_json_async(request: SlotCheckRequest) -> str
 engine.validate_json_async(request) -> str
 engine.required_ranges_json_async(query: RangesQuery | Request) -> str
 engine.tzdb_version -> str
 
 # module-level forms, over one lazily built default engine
 opportune.find_availability(request) -> opportune.Response
-opportune.check_slot(request, proposal) -> opportune.SlotCheck
+opportune.check_slot(request: SlotCheckRequest) -> opportune.SlotCheck
 opportune.validate(request) -> opportune.Diagnostics
 opportune.required_ranges(query: RangesQuery | Request) -> opportune.RequiredRanges
 opportune.find_availability_json(request) -> str
-opportune.check_slot_json(request, proposal) -> str
+opportune.check_slot_json(request: SlotCheckRequest) -> str
 opportune.validate_json(request) -> str
 opportune.required_ranges_json(query: RangesQuery | Request) -> str
 opportune.find_availability_async(request) -> opportune.Response
-opportune.check_slot_async(request, proposal) -> opportune.SlotCheck
+opportune.check_slot_async(request: SlotCheckRequest) -> opportune.SlotCheck
 opportune.validate_async(request) -> opportune.Diagnostics
 opportune.required_ranges_async(query: RangesQuery | Request) -> opportune.RequiredRanges
 opportune.find_availability_json_async(request) -> str
-opportune.check_slot_json_async(request, proposal) -> str
+opportune.check_slot_json_async(request: SlotCheckRequest) -> str
 opportune.validate_json_async(request) -> str
 opportune.required_ranges_json_async(query: RangesQuery | Request) -> str
 ```

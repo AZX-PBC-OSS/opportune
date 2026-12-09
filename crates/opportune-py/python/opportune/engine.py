@@ -52,7 +52,6 @@ from opportune._models import (
     GraphWorkingHoursOutcome,
     Limits,
     MatchAll,
-    Proposal,
     RangesQuery,
     Request,
     RequiredRanges,
@@ -60,6 +59,7 @@ from opportune._models import (
     Rule,
     Selector,
     SlotCheck,
+    SlotCheckRequest,
 )
 from opportune.errors import (
     INVALID_LIMITS,
@@ -539,55 +539,48 @@ class Engine:
         """The same text as :meth:`find_availability_json`, awaited off the event loop."""
         return await _off_loop(self.find_availability_json, request, executor=executor)
 
-    def check_slot(
-        self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
-    ) -> SlotCheck:
-        """Judge one proposed booking against the same request.
+    def check_slot(self, request: SlotCheckRequest | Mapping[str, object]) -> SlotCheck:
+        """Judge one proposed booking against the same rules and calendars.
 
-        :raises OpportuneError: when either document is rejected. A proposal that
-            does not fit the request — an unknown part, the wrong number of terms
-            or hosts — names the proposal field at fault in ``.path``.
+        ``request`` is one confirmation: the goal, the proposal and the participants,
+        rules, occurrences, excluded event keys and calendars the check reads. A
+        search request is not one, so project it with
+        :func:`~opportune.to_slot_check_request` first.
+
+        :raises OpportuneError: when the document is rejected. A proposal that does
+            not fit it (an unknown part, the wrong number of terms or hosts) names the
+            proposal field at fault in ``.path``, such as
+            ``/proposal/events/0/assignment``.
         """
-        return _answer(
-            self.check_slot_json(request, proposal), SlotCheck.model_validate_json, "slot check"
-        )
+        return _answer(self.check_slot_json(request), SlotCheck.model_validate_json, "slot check")
 
     async def check_slot_async(
         self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
+        request: SlotCheckRequest | Mapping[str, object],
         *,
         executor: Executor | None = None,
     ) -> SlotCheck:
         """The same judgement as :meth:`check_slot`, awaited off the event loop."""
-        return await _off_loop(self.check_slot, request, proposal, executor=executor)
+        return await _off_loop(self.check_slot, request, executor=executor)
 
-    def check_slot_json(
-        self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
-    ) -> str:
+    def check_slot_json(self, request: SlotCheckRequest | Mapping[str, object]) -> str:
         """The same judgement as :meth:`check_slot`, as its JSON text.
 
-        :raises OpportuneError: when either document is rejected.
+        :raises OpportuneError: when the document is rejected.
         """
         with translating():
             return self._inner.check_slot_json(
-                _json(_as_model(request, Request, "the request", INVALID_REQUEST)),
-                _json(_as_model(proposal, Proposal, "the proposal", INVALID_REQUEST)),
+                _json(_as_model(request, SlotCheckRequest, "the confirmation", INVALID_REQUEST))
             )
 
     async def check_slot_json_async(
         self,
-        request: Request | Mapping[str, object],
-        proposal: Proposal | Mapping[str, object],
+        request: SlotCheckRequest | Mapping[str, object],
         *,
         executor: Executor | None = None,
     ) -> str:
         """The same text as :meth:`check_slot_json`, awaited off the event loop."""
-        return await _off_loop(self.check_slot_json, request, proposal, executor=executor)
+        return await _off_loop(self.check_slot_json, request, executor=executor)
 
     def validate(self, request: Request | Mapping[str, object]) -> Diagnostics:
         """The request's static errors and warnings.
@@ -933,38 +926,32 @@ async def find_availability_json_async(
     return await default_engine().find_availability_json_async(request, executor=executor)
 
 
-def check_slot(
-    request: Request | Mapping[str, object], proposal: Proposal | Mapping[str, object]
-) -> SlotCheck:
-    """Judge one proposed booking against the request, from the shared engine."""
-    return default_engine().check_slot(request, proposal)
+def check_slot(request: SlotCheckRequest | Mapping[str, object]) -> SlotCheck:
+    """Judge one proposed booking against the confirmation, from the shared engine."""
+    return default_engine().check_slot(request)
 
 
 async def check_slot_async(
-    request: Request | Mapping[str, object],
-    proposal: Proposal | Mapping[str, object],
+    request: SlotCheckRequest | Mapping[str, object],
     *,
     executor: Executor | None = None,
 ) -> SlotCheck:
     """The same judgement as :func:`check_slot`, awaited off the event loop."""
-    return await default_engine().check_slot_async(request, proposal, executor=executor)
+    return await default_engine().check_slot_async(request, executor=executor)
 
 
-def check_slot_json(
-    request: Request | Mapping[str, object], proposal: Proposal | Mapping[str, object]
-) -> str:
+def check_slot_json(request: SlotCheckRequest | Mapping[str, object]) -> str:
     """The same judgement as :func:`check_slot`, as its JSON text."""
-    return default_engine().check_slot_json(request, proposal)
+    return default_engine().check_slot_json(request)
 
 
 async def check_slot_json_async(
-    request: Request | Mapping[str, object],
-    proposal: Proposal | Mapping[str, object],
+    request: SlotCheckRequest | Mapping[str, object],
     *,
     executor: Executor | None = None,
 ) -> str:
     """The same text as :func:`check_slot_json`, awaited off the event loop."""
-    return await default_engine().check_slot_json_async(request, proposal, executor=executor)
+    return await default_engine().check_slot_json_async(request, executor=executor)
 
 
 def validate(request: Request | Mapping[str, object]) -> Diagnostics:

@@ -1255,6 +1255,53 @@ type Selector = Annotated[
 ]
 
 
+class SlotCheckGoal(OpportuneModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    parts: Annotated[
+        list[Part],
+        Field(description="The parts of the booking. Version 1 requires exactly one."),
+    ]
+    zone: Annotated[str, Field(description="The event zone.")]
+
+
+class SlotCheckRequest(OpportuneModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        populate_by_name=True,
+    )
+    calendars: Annotated[
+        dict[str, CalendarSpec] | None,
+        Field(description="Named working calendars, by name.", validate_default=True),
+    ] = {}
+    exclude_event_keys: Annotated[
+        list[str] | None,
+        Field(
+            description="The caller's event keys for the events it is moving, which the engine\nignores wherever an existing event would otherwise block time, trigger\n`rest` activity or count toward a cap."
+        ),
+    ] = None
+    goal: Annotated[SlotCheckGoal, Field(description="What is being booked.")]
+    now: Annotated[
+        str,
+        Field(description="The current instant, which the wire rounds up to the next minute."),
+    ]
+    occurrences: Annotated[
+        list[Occurrence] | None,
+        Field(description="The caller's bookings and sessions.", validate_default=True),
+    ] = []
+    participants: Annotated[
+        list[Participant] | None,
+        Field(description="Everyone the request knows about.", validate_default=True),
+    ] = []
+    proposal: Annotated[Proposal, Field(description="The booking proposed for confirmation.")]
+    rules: Annotated[
+        list[Rule] | None,
+        Field(description="The final rule list.", validate_default=True),
+    ] = []
+
+
 class StatusPolicyEntry(OpportuneModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1405,6 +1452,8 @@ __all__ = [
     "Rule",
     "Selector",
     "SlotCheck",
+    "SlotCheckGoal",
+    "SlotCheckRequest",
     "Span",
     "Status",
     "StatusEffect",

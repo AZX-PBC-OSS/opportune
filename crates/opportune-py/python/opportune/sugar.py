@@ -1,10 +1,12 @@
 """Single-part sugar: shortcuts that produce the general models.
 
 Nothing here is a parallel type. ``single_goal`` builds a :class:`~opportune.Goal`
-with one :class:`~opportune.Part`, the ``person``/``at_least`` helpers build the
-requirement terms the engine matches on, and the ``offer_*`` accessors read a
-returned :class:`~opportune.Offer` and rewrite it as the :class:`~opportune.Proposal`
-``check_slot`` takes. The one-person, one-meeting case is about ten lines.
+with one :class:`~opportune.Part`, ``single_slot_goal`` the confirmation goal with
+one part, the ``person``/``at_least`` helpers build the requirement terms the engine
+matches on, and the ``offer_*`` accessors read a returned :class:`~opportune.Offer`
+and rewrite it as the :class:`~opportune.Proposal` a confirmation carries.
+``to_slot_check_request`` projects a search request and that proposal into the one
+document ``check_slot`` reads. The one-person, one-meeting case is about ten lines.
 
 An offer is read as the model, or as the mapping a stored or received one is, so an
 accessor never reads a field off a document that is not an offer. An offer with no
@@ -16,7 +18,7 @@ a handler written for the package's own exception would miss.
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from opportune._models import (
     AtLeastTerm,
@@ -27,9 +29,12 @@ from opportune._models import (
     PersonTerm,
     Proposal,
     ProposalEvent,
+    Request,
     Requirement,
     ReserveSpan,
     Selector,
+    SlotCheckGoal,
+    SlotCheckRequest,
     Span,
     Travel,
 )
@@ -88,6 +93,94 @@ def single_goal(
         return Goal.model_validate(goal)
     except ValidationError as cause:
         raise rejection("invalid_argument", rejected_argument(cause)) from cause
+
+
+def single_slot_goal(
+    duration: str,
+    requirement: Requirement | Mapping[str, Any],
+    *,
+    zone: str,
+    part_id: str | None = None,
+    tags: str | Sequence[str] | None = None,
+    travel: Travel | Mapping[str, Any] | None = None,
+) -> SlotCheckGoal:
+    """A confirmation goal with one part: the shortcut for the common single meeting.
+
+    It builds exactly what ``SlotCheckGoal(parts=[Part(...)], zone=...)`` builds, so a
+    route that confirms a proposed booking constructs its goal the way it built the
+    search's. The part's ID defaults to ``main``; ``part_id``, ``tags`` and ``travel``
+    reach the part. Confirmation reads no search field, so there is no search window,
+    grid, candidate list or display zone here.
+
+    :raises OpportuneError: when the goal or one of its fields is not a value the
+        generated models accept, whose findings stay on the ``__cause__``.
+    """
+    part: dict[str, object] = {"duration": duration, "requirement": requirement}
+    if part_id is not None:
+        part["id"] = part_id
+    if tags is not None:
+        part["tags"] = _one_or_more(tags, "tags")
+    if travel is not None:
+        part["travel"] = travel
+    goal: dict[str, object] = {"parts": [part], "zone": zone}
+    try:
+        return SlotCheckGoal.model_validate(goal)
+    except ValidationError as cause:
+        raise rejection("invalid_argument", rejected_argument(cause)) from cause
+
+
+def to_slot_check_request(
+    request: Request | Mapping[str, object],
+    proposal: Proposal | Mapping[str, object],
+) -> SlotCheckRequest:
+    """``request`` and ``proposal`` as the confirmation ``check_slot`` reads.
+
+    A search request is wider than a confirmation: it also carries the search window,
+    grid, candidate starts, display zone, weights, limit, explanation and cursor that
+    confirmation ignores. This projection carries the fields the check reads and
+    leaves the rest behind, so a route that already holds the search request confirms
+    an offer without naming every shared field a second time.
+
+    Both documents are read as the generated model or as the mapping one is stored
+    or received as.
+
+    :raises OpportuneError: with code ``invalid_argument`` when either value is not a
+        document the generated models read; the model's findings stay on
+        ``__cause__``.
+    """
+    search = _read_document(request, Request, "the request")
+    return SlotCheckRequest(
+        now=search.now,
+        goal=SlotCheckGoal(parts=search.goal.parts, zone=search.goal.zone),
+        proposal=_read_document(proposal, Proposal, "the proposal"),
+        participants=search.participants,
+        rules=search.rules,
+        occurrences=search.occurrences,
+        exclude_event_keys=search.exclude_event_keys,
+        calendars=search.calendars,
+    )
+
+
+def _read_document[Model: BaseModel](value: object, model: type[Model], what: str) -> Model:
+    """``value`` as ``model``, or the rejection naming the field at fault.
+
+    A request or a proposal arrives as the generated model, as the mapping a stored
+    or received document is, or as neither, which the model itself refuses. That
+    refusal is this package's ``invalid_argument`` rather than a bare
+    ``pydantic.ValidationError``, and the model's findings stay on the ``__cause__``.
+
+    :raises OpportuneError: with code ``invalid_argument`` when ``value`` is not a
+        ``model``.
+    """
+    try:
+        return model.model_validate(value)
+    except ValidationError as cause:
+        finding = cause.errors(include_url=False)[0]
+        where = "/".join(str(part) for part in finding["loc"]) or "the document"
+        raise rejection(
+            "invalid_argument",
+            f"{what} is not a {model.__name__} (`{where}`: {finding['msg']})",
+        ) from cause
 
 
 def _one_or_more(stated: str | Sequence[str], where: str) -> list[str]:
@@ -276,4 +369,6 @@ __all__ = [
     "offer_to_proposal",
     "person",
     "single_goal",
+    "single_slot_goal",
+    "to_slot_check_request",
 ]

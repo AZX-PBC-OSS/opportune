@@ -12,6 +12,7 @@ from tests.fastapi_helpers import (
     LEAD_TIME_WITH_BAD_WORKING_DAYS,
     REQUEST,
     WINDOW_RULE,
+    confirmation,
     create_app,
     findings,
     resolve_pointer,
@@ -405,6 +406,34 @@ def test_both_handlers_serve_the_one_envelope_shape() -> None:
     # engine's pointer is a path into the body, and so is the model's.
     assert resolve_pointer(broken, engine_body["errors"][0]["path"]) == "Mars/Olympus_Mons"
     assert resolve_pointer({**REQUEST, "rules": [BAD_CAP]}, model_body["errors"][0]["path"]) == -1
+
+
+def test_a_confirmation_body_carrying_a_search_field_is_a_422_at_that_field() -> None:
+    """The confirmation route reads one closed document, so a search field is unknown.
+
+    A caller that forwards the search request instead of projecting it sends the
+    search window the confirmation goal has no field for. The route's model reports
+    it at the goal object that carries it, and the pointer resolves in the body the
+    client sent, rather than the field being dropped and the booking judged against
+    a document nobody wrote.
+    """
+    proposal = {"events": [{"part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]]}]}
+    body = confirmation(REQUEST, proposal)
+    body["goal"]["search_window"] = ["2027-03-09T15:00Z", "2027-03-09T18:00Z"]
+
+    app = create_app()
+    with TestClient(app) as client:
+        answer = client.post("/check-slot", json=body)
+
+    assert answer.status_code == 422, answer.text
+    items = findings(answer)
+    assert [(finding["code"], finding["path"]) for finding in items] == [
+        ("extra_forbidden", "/goal/search_window")
+    ], items
+    assert resolve_pointer(body, "/goal/search_window") == [
+        "2027-03-09T15:00Z",
+        "2027-03-09T18:00Z",
+    ]
 
 
 @pytest.mark.parametrize(("override", "pointer", "value"), POINTERS)

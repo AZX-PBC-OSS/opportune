@@ -4,11 +4,13 @@ This is the application an integration guide would write: an ``Engine`` built on
 by the app's lifespan, a route that declares :class:`~opportune.Request` and
 :class:`~opportune.Response` and returns the model, a second route that hands the
 engine's own document straight back as the response body, an ``async def`` route
-that awaits the engine off the event loop, a public booking route that serves the
-projection a visitor may see, a second one that serves the projection of the answer the
-app's cache holds rather than of a live search, and three exception handlers that serve
-one :class:`~opportune.ErrorEnvelope` for a rejected request, for a request the request
-model could not read, and for a change the package's own validation refused.
+that awaits the engine off the event loop, two confirmation routes that declare the
+single :class:`~opportune.SlotCheckRequest` body they read, a public booking route
+that serves the projection a visitor may see, a second one that serves the projection
+of the answer the app's cache holds rather than of a live search, and three exception
+handlers that serve one :class:`~opportune.ErrorEnvelope` for a rejected request, for
+a request the request model could not read, and for a change the package's own
+validation refused.
 """
 
 import json
@@ -29,18 +31,19 @@ from opportune import (
     Engine,
     ErrorEnvelope,
     OpportuneError,
-    Proposal,
     PublicResponse,
     PublicSlotCheck,
     Request,
     Response,
     SlotCheck,
+    SlotCheckRequest,
     error_envelope_from_opportune_error,
     error_envelope_from_validation_error,
     http_status_for_error,
     presets,
     public_response,
     public_slot_check,
+    to_slot_check_request,
     upgrade_rule,
     with_updates,
 )
@@ -207,16 +210,19 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return public_response(json.loads(http.app.state.cached_answer))
 
     @app.post("/check-slot", response_model_exclude_none=True, responses=REJECTED_DOCUMENT)
-    def check_slot(request: Request, proposal: Proposal, http: HttpRequest) -> SlotCheck:
-        """Judge a proposed booking: the confirmation step before one is written."""
-        return http.app.state.engine.check_slot(request, proposal)
+    def check_slot(confirmation: SlotCheckRequest, http: HttpRequest) -> SlotCheck:
+        """Judge a proposed booking: the confirmation step before one is written.
+
+        The body is one confirmation document: the goal, the proposal and the request
+        data the check reads, with none of the search window, grid, candidate starts
+        or display zone a search carries.
+        """
+        return http.app.state.engine.check_slot(confirmation)
 
     @app.post("/check-slot/public", response_model_exclude_none=True, responses=REJECTED_DOCUMENT)
-    def check_slot_public(
-        request: Request, proposal: Proposal, http: HttpRequest
-    ) -> PublicSlotCheck:
+    def check_slot_public(confirmation: SlotCheckRequest, http: HttpRequest) -> PublicSlotCheck:
         """The same judgement, projected for the visitor confirming the booking."""
-        return public_slot_check(http.app.state.engine.check_slot(request, proposal))
+        return public_slot_check(http.app.state.engine.check_slot(confirmation))
 
     @app.post("/rules/clone", responses=REJECTED_DOCUMENT)
     def clone_rule(overrides: dict[str, Any]) -> dict[str, str]:
@@ -254,6 +260,16 @@ def findings(answer: httpx2.Response) -> list[dict[str, Any]]:
     assert set(body) == {"code", "message", "path", "errors"}, body
     items: list[dict[str, Any]] = body["errors"]
     return items
+
+
+def confirmation(request: dict[str, Any], proposal: dict[str, Any]) -> dict[str, Any]:
+    """The single confirmation body the two confirmation routes take.
+
+    A search request plus the proposal for one of its offers, projected with
+    :func:`~opportune.to_slot_check_request`: what a caller confirming a booking
+    holds, and the document the route declares as its body.
+    """
+    return to_slot_check_request(request, proposal).model_dump(by_alias=True, exclude_none=True)
 
 
 def resolve_pointer(document: Any, pointer: str) -> Any:

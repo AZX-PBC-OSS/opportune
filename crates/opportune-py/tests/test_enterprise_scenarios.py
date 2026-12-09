@@ -31,6 +31,7 @@ from opportune import (
     person,
     presets,
     single_goal,
+    to_slot_check_request,
     validate,
     with_updates,
 )
@@ -263,7 +264,7 @@ def test_u4_u22_weighted_round_robin_offers_confirm_with_check_slot() -> None:
     assert not offer_calendar_unknown(response.offers[0])
 
     proposal = offer_to_proposal(response.offers[0])
-    checked = check_slot(request, proposal)
+    checked = check_slot(to_slot_check_request(request, proposal))
     assert checked.valid, "a returned offer always confirms"
     assert checked.reasons == []
 
@@ -271,7 +272,7 @@ def test_u4_u22_weighted_round_robin_offers_confirm_with_check_slot() -> None:
         proposal,
         events=[with_updates(proposal.events[0], start="2027-06-14T00:00Z")],
     )
-    refused = check_slot(request, moved)
+    refused = check_slot(to_slot_check_request(request, moved))
     assert not refused.valid, "an offered slot moved onto a busy block no longer confirms"
     assert "blocked" in {reason.code for reason in refused.reasons}
 

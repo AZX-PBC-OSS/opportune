@@ -5,16 +5,24 @@ from pydantic import ValidationError
 
 from opportune import (
     AtLeastTerm,
+    CalendarSpec,
+    Engine,
+    Explain,
     Grid,
     IdsSelector,
+    Occurrence,
     Offer,
     OfferEvent,
     OpportuneError,
     Participant,
     ParticipantTravel,
+    Proposal,
+    ProposalEvent,
     Request,
     Requirement,
     ReserveSpan,
+    SlotCheckGoal,
+    SlotCheckRequest,
     Travel,
     at_least,
     find_availability,
@@ -29,6 +37,8 @@ from opportune import (
     person,
     presets,
     single_goal,
+    single_slot_goal,
+    to_slot_check_request,
     validate,
     with_updates,
 )
@@ -387,3 +397,256 @@ def test_single_goal_reads_one_string_tag_or_candidate_as_one_value() -> None:
         )
     assert raised.value.code == "invalid_argument"
     assert "`tags`" in raised.value.message
+
+
+def test_single_slot_goal_carries_the_confirmation_fields_and_no_search_field() -> None:
+    """The confirmation shortcut builds exactly what a one-part goal builds.
+
+    Confirmation reads no search field, so the goal it builds states none: the ID,
+    tags and travel reach the part, the zone reaches the goal, and the engine reads
+    the goal the builder wrote.
+    """
+    travel = Travel(before="10m")
+    goal = single_slot_goal(
+        "45m",
+        Requirement(all=[person("ana")]),
+        zone="Europe/London",
+        part_id="visit",
+        tags="job/plumbing",
+        travel=travel,
+    )
+
+    assert set(goal.model_dump()) == {"parts", "zone"}, "a confirmation goal states no search field"
+    assert goal.zone == "Europe/London"
+    part = goal.parts[0]
+    assert (part.id, part.tags, part.travel, part.duration) == (
+        "visit",
+        ["job/plumbing"],
+        travel,
+        "45m",
+    )
+
+    checked = Engine().check_slot(
+        SlotCheckRequest(
+            now="2027-06-14T08:00Z",
+            goal=goal,
+            proposal=Proposal(
+                events=[
+                    ProposalEvent(part="visit", start="2027-06-14T09:00Z", assignment=[["ana"]])
+                ]
+            ),
+            participants=[Participant(id="ana", zone="Europe/London", calendar=[])],
+        )
+    )
+    assert checked.valid is True, checked.reasons
+
+    plain = single_slot_goal("30m", Requirement(all=[person("ana")]), zone="UTC")
+    assert (plain.parts[0].id, plain.parts[0].tags, plain.parts[0].travel) == (None, [], None), (
+        "omitting the optional fields keeps the shapes the shortcut always built"
+    )
+
+
+def test_single_slot_goal_rejects_a_malformed_argument_as_the_packages_error() -> None:
+    """A goal the generated models refuse is the package's rejection, not a
+    ``ValidationError`` an application handler for ``OpportuneError`` misses."""
+    with pytest.raises(OpportuneError) as raised:
+        single_slot_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            tags=5,  # pyright: ignore[reportArgumentType]
+        )
+    assert raised.value.code == "invalid_argument"
+    assert "`tags`" in raised.value.message
+    assert isinstance(raised.value.__cause__, TypeError), "the reading that could not iterate stays"
+
+    with pytest.raises(OpportuneError) as raised:
+        single_slot_goal("30m", {"all": [{"idz": ["ana"]}]}, zone="UTC")
+    assert raised.value.code == "invalid_argument"
+    assert "not a term form" in raised.value.message, raised.value.message
+    assert isinstance(raised.value.__cause__, ValidationError)
+
+
+def test_to_slot_check_request_copies_the_confirmation_fields_and_drops_the_search_ones() -> None:
+    """The projection is the confirmation document, not a second search request.
+
+    The shared fields are copied as they are and every search-only field is left
+    behind, so a route that holds the search request confirms an offer without
+    restating the participants, rules, occurrences, excluded keys or calendars.
+    """
+    request = Request(
+        now="2027-03-06T12:00Z",
+        goal=single_goal(
+            "60m",
+            Requirement(all=[person("bob")]),
+            zone="America/New_York",
+            search_window=("2027-03-08T18:00Z", "2027-03-08T23:00Z"),
+            display_zone="America/New_York",
+            grid={"step": "15m"},
+            part_id="visit",
+            tags=["job/plumbing"],
+        ),
+        participants=[Participant(id="bob", zone="America/New_York", calendar=[])],
+        rules=[presets.business_hours("mon-sat", "08:00-18:00")],
+        calendars={"org": CalendarSpec(zone="America/New_York", working_days="mon-fri")},
+        exclude_event_keys=["evt-rebooked"],
+        weights={"bob": 3},
+        limit=0,
+        explain=Explain(limit=10),
+        cursor="opaque",
+    )
+    proposal = Proposal(
+        events=[ProposalEvent(part="visit", start="2027-03-08T20:55Z", assignment=[["bob"]])]
+    )
+
+    projected = to_slot_check_request(request, proposal)
+
+    assert set(projected.model_dump(by_alias=True)) == {
+        "calendars",
+        "exclude_event_keys",
+        "goal",
+        "now",
+        "occurrences",
+        "participants",
+        "proposal",
+        "rules",
+    }
+    assert set(projected.goal.model_dump(by_alias=True)) == {"parts", "zone"}
+    assert projected.now == request.now
+    assert projected.goal.parts == request.goal.parts
+    assert projected.goal.zone == request.goal.zone
+    assert projected.participants == request.participants
+    assert projected.rules == request.rules
+    assert projected.calendars == request.calendars
+    assert projected.exclude_event_keys == request.exclude_event_keys
+    assert projected.proposal == proposal
+
+    stored = request.model_dump(by_alias=True, exclude_none=True)
+    assert to_slot_check_request(stored, proposal) == projected, (
+        "the mapping a request is stored as projects the same way"
+    )
+
+
+def test_to_slot_check_request_confirms_what_the_bare_confirmation_does() -> None:
+    """Search-only settings on the source request cannot change the verdict.
+
+    The request here carries a grid *and* candidate starts, which the engine
+    refuses as a search, plus the weights, limit, explanation and cursor it never
+    reads. The confirmation projected from it answers exactly what a confirmation
+    built from the shared fields alone answers: the same validity, reasons,
+    warnings, flags and reserve spans.
+    """
+    engine = Engine()
+    request = Request(
+        now="2027-03-09T15:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            search_window=("2027-03-09T15:00Z", "2027-03-09T18:00Z"),
+            display_zone="America/New_York",
+            grid={"step": "15m"},
+            candidates=["2027-03-09T15:00Z"],
+        ),
+        participants=[Participant(id="ana", zone="UTC", calendar=[])],
+        rules=[presets.cap_per_day({"tag": "interview"}, 2, rule_id="daily_limit")],
+        weights={"ana": 2},
+        limit=0,
+        explain=Explain(limit=10),
+        cursor="opaque",
+    )
+    proposal = Proposal(
+        events=[ProposalEvent(part="main", start="2027-03-09T20:00Z", assignment=[["ana"]])]
+    )
+    bare = SlotCheckRequest(
+        now=request.now,
+        goal=SlotCheckGoal(parts=request.goal.parts, zone=request.goal.zone),
+        proposal=proposal,
+        participants=request.participants,
+        rules=request.rules,
+    )
+
+    assert engine.validate(request).errors, "the search settings are a search the engine refuses"
+
+    projected = engine.check_slot(to_slot_check_request(request, proposal))
+    assert projected == engine.check_slot(bare)
+    assert projected.valid is True, "no rule restricts this booking"
+    assert [finding.code for finding in projected.warnings] == ["count_matches_no_part"], (
+        "the warning about the unused cap survives the projection"
+    )
+
+    restricted = with_updates(request, rules=[presets.business_hours("mon-fri", "09:00-17:00")])
+    refused = engine.check_slot(to_slot_check_request(restricted, proposal))
+    assert refused.valid is False, "the restricted window refuses the evening start"
+    assert refused == engine.check_slot(with_updates(bare, rules=restricted.rules)), (
+        "a refused booking answers the same through both documents"
+    )
+
+
+def test_to_slot_check_request_preserves_occurrences_for_caps() -> None:
+    """An existing booking still spends its cap after projection.
+
+    The committed confirmation golden has no occurrences, so only a cap refusal
+    proves this shared field reaches the engine rather than merely appearing in
+    the projected model.
+    """
+    request = Request(
+        now="2027-03-09T08:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            search_window=("2027-03-09T09:00Z", "2027-03-09T18:00Z"),
+            tags=["interview"],
+        ),
+        participants=[Participant(id="ana", zone="UTC", calendar=[])],
+        rules=[presets.cap_per_day({"tag": "interview"}, 1, rule_id="daily_limit")],
+        occurrences=[
+            Occurrence(
+                event_key="existing-interview",
+                participants=["ana"],
+                span=("2027-03-09T09:00Z", "2027-03-09T09:30Z"),
+                tags=["interview"],
+            )
+        ],
+    )
+    proposal = Proposal(
+        events=[ProposalEvent(part="main", start="2027-03-09T15:00Z", assignment=[["ana"]])]
+    )
+
+    checked = Engine().check_slot(to_slot_check_request(request, proposal))
+
+    assert checked.valid is False
+    assert [(reason.code, reason.rule) for reason in checked.reasons] == [
+        ("cap_reached", "daily_limit")
+    ]
+
+
+def test_to_slot_check_request_refuses_a_document_it_cannot_project() -> None:
+    """Neither a model nor a mapping, or one the models refuse, is the package's error."""
+    request = Request(
+        now="2027-03-09T15:00Z",
+        goal=single_goal(
+            "30m",
+            Requirement(all=[person("ana")]),
+            zone="UTC",
+            search_window=("2027-03-09T15:00Z", "2027-03-09T18:00Z"),
+        ),
+        participants=[Participant(id="ana", zone="UTC", calendar=[])],
+    )
+    proposal = Proposal(
+        events=[ProposalEvent(part="main", start="2027-03-09T15:00Z", assignment=[["ana"]])]
+    )
+
+    for document in (None, 5, "not a request", {}, {"now": request.now}):
+        with pytest.raises(OpportuneError) as raised:
+            to_slot_check_request(document, proposal)  # pyright: ignore[reportArgumentType]
+        assert raised.value.code == "invalid_argument", repr(document)
+        assert "the request is not a Request" in raised.value.message, raised.value.message
+        assert isinstance(raised.value.__cause__, ValidationError)
+
+    with pytest.raises(OpportuneError) as raised:
+        to_slot_check_request(request, {"events": [{"part": "main"}]})
+    assert raised.value.code == "invalid_argument"
+    assert "the proposal is not a Proposal" in raised.value.message
+    assert isinstance(raised.value.__cause__, ValidationError)

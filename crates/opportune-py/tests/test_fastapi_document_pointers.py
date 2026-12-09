@@ -15,6 +15,7 @@ from pydantic import Json as PydanticJson
 
 from opportune import (
     LeadTimeMax,
+    Request,
     Requirement,
     Rule,
     Selector,
@@ -26,7 +27,6 @@ from tests.fastapi_helpers import (
     LEAD_TIME_WITH_BAD_WORKING_DAYS,
     REQUEST,
     WINDOW_RULE,
-    create_app,
     findings,
     resolve_pointer,
 )
@@ -233,23 +233,33 @@ def test_a_missing_field_of_a_document_model_points_at_the_key_to_add() -> None:
     ]
 
 
+def _a_route_with_two_body_parameters() -> FastAPI:
+    """An app whose route reads two body parameters rather than one document.
+
+    ``/rule-for-request`` answers whether a stored rule is acceptable for a request,
+    so the two arrive side by side: FastAPI nests each under its parameter name.
+    """
+    app = serving_envelopes(FastAPI())
+
+    @app.post("/rule-for-request")
+    def rule_for_request(request: Request, rule: Rule) -> dict[str, str]:
+        return {}
+
+    return app
+
+
 def test_a_route_with_two_body_parameters_keeps_each_parameters_name() -> None:
     """FastAPI nests each body parameter under its own name, and that name is a key.
 
-    A route taking ``request`` and ``proposal`` reads one object holding both, so the
+    A route taking ``request`` and ``rule`` reads one object holding both, so the
     client's own document has a ``request`` key above the request it sent. The
     pointer has to keep it and drop only the validator's ``body`` and the rule's
     ``kind`` tag, so a resolver finds ``/request/rules/0/params/limit`` in the body.
     """
-    document = {
-        "request": {**REQUEST, "rules": [BAD_CAP]},
-        "proposal": {
-            "events": [{"part": "main", "start": "2027-03-09T15:00Z", "assignment": [["ana"]]}]
-        },
-    }
-    app = create_app()
+    document = {"request": {**REQUEST, "rules": [BAD_CAP]}, "rule": WINDOW_RULE}
+    app = _a_route_with_two_body_parameters()
     with TestClient(app) as client:
-        answer = client.post("/check-slot", json=document)
+        answer = client.post("/rule-for-request", json=document)
 
     assert answer.status_code == 422, answer.text
     items = findings(answer)
