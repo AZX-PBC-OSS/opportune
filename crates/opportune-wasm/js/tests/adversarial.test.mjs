@@ -58,7 +58,9 @@ import {
   minNotice,
   offerAssignedHosts,
   offerCalendarUnknown,
+  offerDisplayDate,
   offerEnd,
+  offerEventDate,
   offerReserve,
   offerStart,
   offerToProposal,
@@ -680,7 +682,16 @@ test("an offer the accessors cannot read is a rejection, not a TypeError", () =>
   // are how an application reads the engine's answer, so a shape they cannot read has
   // to leave as the error the application already handles — never as a `TypeError`
   // from indexing `null`, and never as an `undefined` returned as if it were a start.
-  const accessors = [offerStart, offerEnd, offerAssignedHosts, offerCalendarUnknown, offerReserve, offerToProposal];
+  const accessors = [
+    offerStart,
+    offerEnd,
+    offerEventDate,
+    offerDisplayDate,
+    offerAssignedHosts,
+    offerCalendarUnknown,
+    offerReserve,
+    offerToProposal,
+  ];
   for (const access of accessors) {
     for (const [label, offer] of [
       ["null", null],
@@ -721,6 +732,20 @@ test("an offer the accessors cannot read is a rejection, not a TypeError", () =>
   for (const offer of [{ events: [], flags: [] }, { events: [{}], flags: [] }]) {
     assertRejection(() => offerStart(offer), "invalid_argument", "`start`");
     assertRejection(() => offerEnd(offer), "invalid_argument", "`end`");
+    assertRejection(() => offerEventDate(offer), "invalid_argument", "`event_date`");
+    assertRejection(() => offerDisplayDate(offer), "invalid_argument", "`display_date`");
+  }
+  // An offer whose first event lost one date is the same answer for that date: a
+  // stored answer written before the field existed must not read as a real day.
+  for (const [access, field] of [
+    [offerEventDate, "event_date"],
+    [offerDisplayDate, "display_date"],
+  ]) {
+    const offer = {
+      events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }],
+      flags: [],
+    };
+    assertRejection(() => access(offer), "invalid_argument", `\`${field}\``);
   }
   // The lists inside an event are the next level down, and a bare `TypeError` from
   // `.flat()` on `undefined` is not a failure a caller's handler can answer.
@@ -741,6 +766,8 @@ test("an offer the accessors cannot read is a rejection, not a TypeError", () =>
     for (const access of [
       offerStart,
       offerEnd,
+      offerEventDate,
+      offerDisplayDate,
       offerAssignedHosts,
       offerReserve,
       offerToProposal,
@@ -754,6 +781,29 @@ test("an offer the accessors cannot read is a rejection, not a TypeError", () =>
       assert.equal(error.code, "invalid_type", `${access.name}(${JSON.stringify(offer)})`);
     }
   }
+});
+
+test("offer date accessors read the first event's own dates", () => {
+  const event = (part, start, end, event_date, display_date) => ({
+    part,
+    start,
+    end,
+    event_date,
+    display_date,
+    eligible: [],
+    assignment: [],
+    reserve: [],
+  });
+  const offer = {
+    events: [
+      event("visit", "2027-06-14T09:00Z", "2027-06-14T10:00Z", "2027-06-14", "2027-06-13"),
+      event("follow_up", "2027-06-15T09:00Z", "2027-06-15T10:00Z", "2027-06-15", "2027-06-14"),
+    ],
+    flags: [],
+  };
+
+  assert.equal(offerEventDate(offer), "2027-06-14");
+  assert.equal(offerDisplayDate(offer), "2027-06-13");
 });
 
 test("an Engine handed to an adapter where a document belongs is a rejection", () => {

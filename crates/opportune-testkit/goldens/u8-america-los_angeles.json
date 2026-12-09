@@ -153,5 +153,5 @@
     ],
     "weights": {}
   },
-  "response": "{\"offers\":[{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T16:00Z\",\"end\":\"2027-06-14T16:30Z\",\"eligible\":[[\"room\"],[\"jun\",\"sen\"],[\"sales\"]],\"assignment\":[[\"room\"],[\"jun\"],[\"sales\"]],\"reserve\":[]}],\"flags\":[]}],\"dates\":[{\"date\":\"2027-06-14\",\"offers\":1}],\"truncated\":false,\"excluded\":[{\"start\":\"2027-06-14T16:30Z\",\"part\":\"main\",\"reasons\":[{\"participant\":\"sales\",\"code\":\"blocked\",\"tags\":[]}]}],\"excluded_truncated\":false,\"warnings\":[],\"meta\":{\"engine\":\"0.1.0\",\"schema\":1,\"tzdb\":\"2026f\"}}"
+  "response": "{\"offers\":[{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T16:00Z\",\"end\":\"2027-06-14T16:30Z\",\"event_date\":\"2027-06-14\",\"display_date\":\"2027-06-14\",\"eligible\":[[\"room\"],[\"jun\",\"sen\"],[\"sales\"]],\"assignment\":[[\"room\"],[\"jun\"],[\"sales\"]],\"reserve\":[]}],\"flags\":[]}],\"dates\":[{\"date\":\"2027-06-14\",\"offers\":1}],\"truncated\":false,\"excluded\":[{\"start\":\"2027-06-14T16:30Z\",\"part\":\"main\",\"reasons\":[{\"participant\":\"sales\",\"code\":\"blocked\",\"tags\":[]}]}],\"excluded_truncated\":false,\"warnings\":[],\"meta\":{\"engine\":\"0.3.1\",\"schema\":1,\"tzdb\":\"2026f\"}}"
 }

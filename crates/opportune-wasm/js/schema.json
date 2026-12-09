@@ -970,7 +970,7 @@
       "type": "object"
     },
     "OfferEvent": {
-      "description": "One booked event: its part, its span, who could take it and who was chosen.",
+      "description": "One booked event: its part, its span, the civil dates it falls on, who could\ntake it and who was chosen.",
       "properties": {
         "assignment": {
           "description": "The chosen assignment, one list per term.",
@@ -981,6 +981,10 @@
             "type": "array"
           },
           "type": "array"
+        },
+        "display_date": {
+          "description": "The civil date the booking starts on in the goal's display zone, as\n`YYYY-MM-DD`.",
+          "type": "string"
         },
         "eligible": {
           "description": "Who could fill each term, one list per term.",
@@ -994,6 +998,10 @@
         },
         "end": {
           "description": "The booking's end.",
+          "type": "string"
+        },
+        "event_date": {
+          "description": "The civil date the booking starts on in the goal's event zone, as\n`YYYY-MM-DD`.",
           "type": "string"
         },
         "part": {
@@ -1016,6 +1024,8 @@
         "part",
         "start",
         "end",
+        "event_date",
+        "display_date",
         "eligible",
         "assignment",
         "reserve"

@@ -304,8 +304,22 @@ test("the presets subpath builds rules out of a package with no module at all", 
       },
       "the pure subpath builds the per-weekday rule",
     );
-    assert.equal(presets.offerStart({ events: [{ start: "2027-06-14T09:00Z", end: "2027-06-14T10:00Z" }] }),
-      "2027-06-14T09:00Z");
+    const offer = {
+      events: [{
+        part: "main",
+        start: "2027-06-14T09:00Z",
+        end: "2027-06-14T10:00Z",
+        event_date: "2027-06-14",
+        display_date: "2027-06-13",
+        eligible: [["ana"]],
+        assignment: [["ana"]],
+        reserve: [],
+      }],
+      flags: [],
+    };
+    assert.equal(presets.offerStart(offer), "2027-06-14T09:00Z");
+    assert.equal(presets.offerEventDate(offer), "2027-06-14");
+    assert.equal(presets.offerDisplayDate(offer), "2027-06-13");
 
     // The constants a bundle stamps onto its own tags or asks a provider for are here
     // for the same reason: reading one must reach no module at all, which this package

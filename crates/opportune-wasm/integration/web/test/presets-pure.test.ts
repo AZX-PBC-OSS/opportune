@@ -65,6 +65,8 @@ describe("opportune/presets in a pure browser realm", () => {
             part: "main",
             start: "2027-06-14T09:00Z",
             end: "2027-06-14T10:00Z",
+            event_date: "2027-06-14",
+            display_date: "2027-06-14",
             assignment: [["rich"]],
             eligible: [["rich"]],
             reserve: [],

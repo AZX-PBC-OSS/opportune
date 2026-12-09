@@ -112,5 +112,5 @@
     ],
     "weights": {}
   },
-  "response": "{\"offers\":[{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T03:15Z\",\"end\":\"2027-06-14T03:45Z\",\"eligible\":[[\"uma\"]],\"assignment\":[[\"uma\"]],\"reserve\":[]}],\"flags\":[]},{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T03:45Z\",\"end\":\"2027-06-14T04:15Z\",\"eligible\":[[\"tom\",\"uma\"]],\"assignment\":[[\"tom\"]],\"reserve\":[]}],\"flags\":[]}],\"dates\":[{\"date\":\"2027-06-14\",\"offers\":2}],\"truncated\":false,\"excluded\":[],\"excluded_truncated\":false,\"warnings\":[],\"meta\":{\"engine\":\"0.1.0\",\"schema\":1,\"tzdb\":\"2026f\"}}"
+  "response": "{\"offers\":[{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T03:15Z\",\"end\":\"2027-06-14T03:45Z\",\"event_date\":\"2027-06-14\",\"display_date\":\"2027-06-14\",\"eligible\":[[\"uma\"]],\"assignment\":[[\"uma\"]],\"reserve\":[]}],\"flags\":[]},{\"events\":[{\"part\":\"main\",\"start\":\"2027-06-14T03:45Z\",\"end\":\"2027-06-14T04:15Z\",\"event_date\":\"2027-06-14\",\"display_date\":\"2027-06-14\",\"eligible\":[[\"tom\",\"uma\"]],\"assignment\":[[\"tom\"]],\"reserve\":[]}],\"flags\":[]}],\"dates\":[{\"date\":\"2027-06-14\",\"offers\":2}],\"truncated\":false,\"excluded\":[],\"excluded_truncated\":false,\"warnings\":[],\"meta\":{\"engine\":\"0.3.1\",\"schema\":1,\"tzdb\":\"2026f\"}}"
 }

@@ -346,6 +346,8 @@ fn offer_event(
         part: settings.part.id.clone(),
         start,
         end,
+        event_date: settings.event_date(start),
+        display_date: settings.display_date(start),
         eligible,
         assignment,
         reserve,
@@ -371,9 +373,7 @@ fn date_counts(
 ) -> Result<Vec<crate::model::DateCount>, Error> {
     let mut by_date: BTreeMap<Date, usize> = BTreeMap::new();
     for &start in starts {
-        *by_date
-            .entry(settings.display.zoned(start).date())
-            .or_default() += 1;
+        *by_date.entry(settings.display_date(start)).or_default() += 1;
     }
     let (mut date, last) = settings
         .display

@@ -106,8 +106,9 @@ test("the engine's own answer carries the fields a visitor must not see", () => 
   const [event] = ANSWER.offers[0].events;
   assert.deepEqual(
     Object.keys(event).sort(),
-    ["assignment", "eligible", "end", "part", "reserve", "start"],
-    "an operator's event carries who could fill it, who was chosen and the travel to hold",
+    ["assignment", "display_date", "eligible", "end", "event_date", "part", "reserve", "start"],
+    "an operator's event carries who could fill it, who was chosen, the travel to hold " +
+      "and the civil dates in both zones",
   );
   assert.deepEqual(ANSWER.offers[0].flags, ["calendar_unknown"]);
 });
@@ -134,7 +135,9 @@ test("the public response keeps the offers, the dates, the truncation and the cu
   // host's eligibility, assignment and reserve travel stay behind.
   assert.deepEqual(Object.keys(publicAnswer.offers[0]).sort(), ["events", "flags"]);
   assert.deepEqual(publicAnswer.offers[0].events[0], {
+    display_date: ANSWER.offers[0].events[0].display_date,
     end: ANSWER.offers[0].events[0].end,
+    event_date: ANSWER.offers[0].events[0].event_date,
     part: ANSWER.offers[0].events[0].part,
     start: ANSWER.offers[0].events[0].start,
   });
@@ -147,7 +150,13 @@ test("the public response keeps the offers, the dates, the truncation and the cu
     assert.ok(!(field in publicAnswer), `the public response carries \`${field}\``);
   }
   for (const event of publicAnswer.offers.flatMap((offer) => offer.events)) {
-    assert.deepEqual(Object.keys(event).sort(), ["end", "part", "start"]);
+    assert.deepEqual(Object.keys(event).sort(), [
+      "display_date",
+      "end",
+      "event_date",
+      "part",
+      "start",
+    ]);
   }
 });
 
@@ -247,6 +256,43 @@ test("a document the projection cannot read is the package's rejection", () => {
     { dates: [], meta: META, offers: [{ events: [null], flags: [] }], truncated: false },
     { dates: [], meta: META, offers: [{ events: [{}], flags: [] }], truncated: false },
     { dates: [], meta: META, offers: [{ events: [{ part: "main" }], flags: [] }], truncated: false },
+    // An answer written before an offer carried its dates: each date is required, so a
+    // stored one is refused naming the missing field rather than served without it.
+    {
+      dates: [],
+      meta: META,
+      offers: [
+        {
+          events: [
+            {
+              part: "main",
+              start: "2027-06-14T09:00Z",
+              end: "2027-06-14T09:30Z",
+            },
+          ],
+          flags: [],
+        },
+      ],
+      truncated: false,
+    },
+    {
+      dates: [],
+      meta: META,
+      offers: [
+        {
+          events: [
+            {
+              part: "main",
+              start: "2027-06-14T09:00Z",
+              end: "2027-06-14T09:30Z",
+              display_date: "2027-06-14",
+            },
+          ],
+          flags: [],
+        },
+      ],
+      truncated: false,
+    },
     // `meta` is three required fields, not "whatever the document carries": a
     // `Response` read back from a JSON column that lost one, or from a queue that
     // wrote a float, must not project into a document typed `Meta` with `undefined`
@@ -294,7 +340,54 @@ test("a document the projection cannot read is the package's rejection", () => {
         truncated: false,
       }),
     ).message,
-    /`end`/,
+    /`display_date`/,
+  );
+  // A stored answer that lost only one date names that date, so an operator reading
+  // the rejection knows which field a migration has to fill in.
+  assert.match(
+    rejection(() =>
+      publicResponse({
+        dates: [],
+        meta: META,
+        offers: [
+          {
+            events: [
+              {
+                part: "main",
+                start: "2027-06-14T09:00Z",
+                end: "2027-06-14T09:30Z",
+              },
+            ],
+            flags: [],
+          },
+        ],
+        truncated: false,
+      }),
+    ).message,
+    /`display_date`/,
+  );
+  assert.match(
+    rejection(() =>
+      publicResponse({
+        dates: [],
+        meta: META,
+        offers: [
+          {
+            events: [
+              {
+                part: "main",
+                start: "2027-06-14T09:00Z",
+                end: "2027-06-14T09:30Z",
+                display_date: "2027-06-14",
+              },
+            ],
+            flags: [],
+          },
+        ],
+        truncated: false,
+      }),
+    ).message,
+    /`event_date`/,
   );
 
   // The guard is a shape check, not a demand that the answer came from a call: a
@@ -303,13 +396,39 @@ test("a document the projection cannot read is the package's rejection", () => {
     publicResponse({
       dates: [{ date: "2027-06-14", offers: 0 }],
       meta: { engine: "0.1.0", schema: 1, tzdb: "2026a" },
-      offers: [{ events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }], flags: [] }],
+      offers: [
+        {
+          events: [
+            {
+              part: "main",
+              start: "2027-06-14T09:00Z",
+              end: "2027-06-14T09:30Z",
+              event_date: "2027-06-14",
+              display_date: "2027-06-14",
+            },
+          ],
+          flags: [],
+        },
+      ],
       truncated: false,
     }),
     {
       dates: [{ date: "2027-06-14", offers: 0 }],
       meta: { engine: "0.1.0", schema: 1, tzdb: "2026a" },
-      offers: [{ events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }], flags: [] }],
+      offers: [
+        {
+          events: [
+            {
+              part: "main",
+              start: "2027-06-14T09:00Z",
+              end: "2027-06-14T09:30Z",
+              event_date: "2027-06-14",
+              display_date: "2027-06-14",
+            },
+          ],
+          flags: [],
+        },
+      ],
       truncated: false,
     },
   );
@@ -340,7 +459,20 @@ test("a document the projection cannot read is the package's rejection", () => {
   const withExtras = {
     dates: [{ date: "2027-06-14", offers: 1, internal: "drop" }],
     meta: { engine: "0.1.0", schema: 1, tzdb: "2026a", internal: "drop" },
-    offers: [{ events: [{ part: "main", start: "2027-06-14T09:00Z", end: "2027-06-14T09:30Z" }], flags: ["calendar_unknown"] }],
+    offers: [
+      {
+        events: [
+          {
+            part: "main",
+            start: "2027-06-14T09:00Z",
+            end: "2027-06-14T09:30Z",
+            event_date: "2027-06-14",
+            display_date: "2027-06-14",
+          },
+        ],
+        flags: ["calendar_unknown"],
+      },
+    ],
     truncated: false,
   };
   const projected = publicResponse(withExtras);

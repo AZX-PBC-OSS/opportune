@@ -780,11 +780,23 @@ class OfferEvent(OpportuneModel):
     assignment: Annotated[
         list[list[str]], Field(description="The chosen assignment, one list per term.")
     ]
+    display_date: Annotated[
+        str,
+        Field(
+            description="The civil date the booking starts on in the goal's display zone, as\n`YYYY-MM-DD`."
+        ),
+    ]
     eligible: Annotated[
         list[list[str]],
         Field(description="Who could fill each term, one list per term."),
     ]
     end: Annotated[str, Field(description="The booking's end.")]
+    event_date: Annotated[
+        str,
+        Field(
+            description="The civil date the booking starts on in the goal's event zone, as\n`YYYY-MM-DD`."
+        ),
+    ]
     part: Annotated[str, Field(description="The goal part's ID.")]
     reserve: Annotated[
         list[ReserveSpan],

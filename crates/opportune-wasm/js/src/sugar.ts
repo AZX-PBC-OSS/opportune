@@ -17,9 +17,9 @@
  *
  * What lies *inside* a well-shaped offer is otherwise the module's own guarantee, as
  * it is for every document `readDocument` accepts: the accessors do not re-validate an
- * offer the engine wrote. The two instants are the exception, because a function
- * declared to return a `string` that answered `undefined` would corrupt a caller's
- * booking silently rather than fail.
+ * offer the engine wrote. The instants and civil dates are the exception, because a
+ * function declared to return a `string` that answered `undefined` would corrupt a
+ * caller's booking silently rather than fail.
  */
 
 import { rejection } from "./errors.js";
@@ -136,7 +136,7 @@ export function atLeast(n: number, of: Selector): AtLeastTerm {
  *   or its first event names no start, which no engine answer does.
  */
 export function offerStart(offer: Offer): string {
-  return instant(offer, "offerStart", "start", 0);
+  return eventText(offer, "offerStart", "start", 0);
 }
 
 /**
@@ -146,7 +146,32 @@ export function offerStart(offer: Offer): string {
  *   or its last event names no end, which no engine answer does.
  */
 export function offerEnd(offer: Offer): string {
-  return instant(offer, "offerEnd", "end", -1);
+  return eventText(offer, "offerEnd", "end", -1);
+}
+
+/**
+ * The civil date the offer's booking starts on in the goal's event zone, as
+ * `YYYY-MM-DD`.
+ *
+ * @throws OpportuneError with code `invalid_argument` when the offer books no event,
+ *   or its first event names no event date, which no engine answer does.
+ */
+export function offerEventDate(offer: Offer): string {
+  return eventText(offer, "offerEventDate", "event_date", 0);
+}
+
+/**
+ * The civil date the offer's booking starts on in the goal's display zone, as
+ * `YYYY-MM-DD`.
+ *
+ * This is the date `Response.dates` counts the offer under, so a booking page can
+ * group offers by it without asking the host's own zone database.
+ *
+ * @throws OpportuneError with code `invalid_argument` when the offer books no event,
+ *   or its first event names no display date, which no engine answer does.
+ */
+export function offerDisplayDate(offer: Offer): string {
+  return eventText(offer, "offerDisplayDate", "display_date", 0);
 }
 
 /**
@@ -271,15 +296,21 @@ function offerRecord(offer: Offer, what: string): Record<string, unknown> {
 }
 
 /**
- * The instant the `field` of the event at `index` names.
+ * The text the `field` of the event at `index` names, whether an instant or a civil
+ * date.
  *
  * @param index which event, counted from the start, or from the end when negative.
  * @throws OpportuneError with code `invalid_argument` when the offer books no event at
- *   `index`, or that event names no instant: no engine answer produces either, and a
+ *   `index`, or that event names no value: no engine answer produces either, and a
  *   `string` function that answered `undefined` would corrupt a caller's booking
  *   silently rather than fail.
  */
-function instant(offer: Offer, what: string, field: "start" | "end", index: number): string {
+function eventText(
+  offer: Offer,
+  what: string,
+  field: "start" | "end" | "event_date" | "display_date",
+  index: number,
+): string {
   const booked = events(offer, what);
   const event = index < 0 ? booked.at(index) : booked[index];
   const value = event?.[field];

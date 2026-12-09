@@ -23,6 +23,7 @@ from opportune._models import (
     Goal,
     Grid,
     Offer,
+    OfferEvent,
     PersonTerm,
     Proposal,
     ProposalEvent,
@@ -168,8 +169,8 @@ def _as_offer(offer: Offer | Mapping[str, object]) -> Offer:
         ) from cause
 
 
-def offer_start(offer: Offer | Mapping[str, object]) -> str:
-    """The earliest start the offer books, as an RFC 3339 instant.
+def _event(offer: Offer | Mapping[str, object], index: int) -> OfferEvent:
+    """The event at ``index`` of ``offer``, or the rejection an offer that books none raises.
 
     :raises OpportuneError: when ``offer`` is not an offer the engine returns, or
         books no event, which no engine answer does.
@@ -177,7 +178,16 @@ def offer_start(offer: Offer | Mapping[str, object]) -> str:
     booked = _as_offer(offer)
     if not booked.events:
         raise rejection("invalid_argument", "the offer books no events")
-    return booked.events[0].start
+    return booked.events[index]
+
+
+def offer_start(offer: Offer | Mapping[str, object]) -> str:
+    """The earliest start the offer books, as an RFC 3339 instant.
+
+    :raises OpportuneError: when ``offer`` is not an offer the engine returns, or
+        books no event, which no engine answer does.
+    """
+    return _event(offer, 0).start
 
 
 def offer_end(offer: Offer | Mapping[str, object]) -> str:
@@ -186,10 +196,31 @@ def offer_end(offer: Offer | Mapping[str, object]) -> str:
     :raises OpportuneError: when ``offer`` is not an offer the engine returns, or
         books no event, which no engine answer does.
     """
-    booked = _as_offer(offer)
-    if not booked.events:
-        raise rejection("invalid_argument", "the offer books no events")
-    return booked.events[-1].end
+    return _event(offer, -1).end
+
+
+def offer_event_date(offer: Offer | Mapping[str, object]) -> str:
+    """The civil date the offer's booking starts on in the goal's event zone.
+
+    The date is ``YYYY-MM-DD``, read from the engine's own bundled or configured
+    time zone database rather than from the host's.
+
+    :raises OpportuneError: when ``offer`` is not an offer the engine returns, or
+        books no event, which no engine answer does.
+    """
+    return _event(offer, 0).event_date
+
+
+def offer_display_date(offer: Offer | Mapping[str, object]) -> str:
+    """The civil date the offer's booking starts on in the goal's display zone.
+
+    This is the date ``Response.dates`` counts the offer under, so a booking page
+    can group offers by it without the host's own zone database.
+
+    :raises OpportuneError: when ``offer`` is not an offer the engine returns, or
+        books no event, which no engine answer does.
+    """
+    return _event(offer, 0).display_date
 
 
 def offer_assigned_hosts(offer: Offer | Mapping[str, object]) -> list[str]:
@@ -237,7 +268,9 @@ __all__ = [
     "at_least",
     "offer_assigned_hosts",
     "offer_calendar_unknown",
+    "offer_display_date",
     "offer_end",
+    "offer_event_date",
     "offer_reserve",
     "offer_start",
     "offer_to_proposal",

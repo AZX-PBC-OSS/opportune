@@ -71,7 +71,13 @@ def test_a_public_route_serves_no_operator_field_however_much_is_explained() -> 
     assert body["offers"], "the visitor is still offered the times"
     assert set(body) == {"dates", "meta", "offers", "truncated"}
     assert set(body["offers"][0]) == {"events", "flags"}
-    assert set(body["offers"][0]["events"][0]) == {"end", "part", "start"}
+    assert set(body["offers"][0]["events"][0]) == {
+        "display_date",
+        "end",
+        "event_date",
+        "part",
+        "start",
+    }
 
 
 def test_a_public_route_projects_a_stored_answer_document_without_operator_fields() -> None:

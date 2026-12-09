@@ -44,8 +44,12 @@ import type { OfferFlag } from "./vocabulary.js";
 
 /** One goal part's time in an offer, without who fills it. */
 export interface PublicOfferEvent {
+  /** The civil date the booking starts on in the goal's display zone, as `YYYY-MM-DD`. */
+  display_date: string;
   /** The booking's end. */
   end: string;
+  /** The civil date the booking starts on in the goal's event zone, as `YYYY-MM-DD`. */
+  event_date: string;
   /** The goal part's ID. */
   part: string;
   /** The booking's start. */
@@ -275,9 +279,27 @@ function publicOffer(value: unknown, index: number): PublicOffer {
 function publicEvent(value: unknown, offer: string, position: number): PublicOfferEvent {
   const where = `event ${position} of ${offer}`;
   const call = "publicResponse";
-  const event = documentOf(value, call, `${where}, an object with \`part\`, \`start\` and \`end\``);
+  const event = documentOf(
+    value,
+    call,
+    `${where}, an object with \`part\`, \`start\`, \`end\`, \`event_date\` and \`display_date\``,
+  );
   return {
+    display_date: field(
+      event,
+      "display_date",
+      isText,
+      `${where}'s \`display_date\` as a civil date`,
+      call,
+    ),
     end: field(event, "end", isText, `${where}'s \`end\` as an instant`, call),
+    event_date: field(
+      event,
+      "event_date",
+      isText,
+      `${where}'s \`event_date\` as a civil date`,
+      call,
+    ),
     part: field(event, "part", isText, `${where}'s \`part\` as an ID`, call),
     start: field(event, "start", isText, `${where}'s \`start\` as an instant`, call),
   };

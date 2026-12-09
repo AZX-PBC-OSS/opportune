@@ -36,11 +36,14 @@ import {
   horizon,
   minNotice,
   offerAssignedHosts,
+  offerDisplayDate,
   offerEnd,
+  offerEventDate,
   offerStart,
   offerToProposal,
   person,
   rest,
+  singleGoal,
   upgradeCalendar,
   upgradeGoal,
   upgradeRule,
@@ -166,6 +169,53 @@ test("travel to the new appointment and home from the last one both hold time", 
     "2027-03-09=18",
     "2027-03-10=31",
   ]);
+});
+
+test("an offer's two dates name its start in each zone, and the display date groups the page", () => {
+  // A host in New York, with the booking page shown to a visitor in London. The
+  // window is 18:00-22:00 in New York, so it crosses London's midnight between the
+  // second and third offer: the event date stays the 14th while the display date
+  // moves to the 15th.
+  const request = {
+    now: "2027-06-14T20:00Z",
+    goal: singleGoal("30m", { all: [person("ana")] }, {
+      zone: "America/New_York",
+      displayZone: "Europe/London",
+      searchWindow: ["2027-06-14T22:00Z", "2027-06-15T02:00Z"],
+    }),
+    participants: [{ id: "ana", zone: "America/New_York", calendar: [] }],
+  };
+  const response = new Engine().findAvailability(request);
+
+  assert.deepEqual(
+    response.offers.map(
+      (offer) => `${offerStart(offer)} ${offerEventDate(offer)} ${offerDisplayDate(offer)}`,
+    ),
+    [
+      "2027-06-14T22:00Z 2027-06-14 2027-06-14",
+      "2027-06-14T22:30Z 2027-06-14 2027-06-14",
+      "2027-06-14T23:00Z 2027-06-14 2027-06-15",
+      "2027-06-14T23:30Z 2027-06-14 2027-06-15",
+      "2027-06-15T00:00Z 2027-06-14 2027-06-15",
+      "2027-06-15T00:30Z 2027-06-14 2027-06-15",
+      "2027-06-15T01:00Z 2027-06-14 2027-06-15",
+      "2027-06-15T01:30Z 2027-06-14 2027-06-15",
+    ],
+    "each offer's start read in the event zone and in the display zone",
+  );
+
+  // The display date is the date `Response.dates` counts the offer under, so a
+  // booking page groups by it exactly as the histogram did.
+  const grouped = new Map();
+  for (const offer of response.offers) {
+    const date = offerDisplayDate(offer);
+    grouped.set(date, (grouped.get(date) ?? 0) + 1);
+  }
+  assert.deepEqual(
+    [...grouped],
+    response.dates.map((entry) => [entry.date, entry.offers]),
+    "the page grouped by the display date matches the answer's own date counts",
+  );
 });
 
 test("a start too soon after the last job is refused naming that job", () => {

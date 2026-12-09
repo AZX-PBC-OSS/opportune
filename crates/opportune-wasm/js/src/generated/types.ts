@@ -919,7 +919,8 @@ export interface Offer {
   flags: string[];
 }
 /**
- * One booked event: its part, its span, who could take it and who was chosen.
+ * One booked event: its part, its span, the civil dates it falls on, who could
+ * take it and who was chosen.
  *
  * This interface was referenced by `Schema`'s JSON-Schema
  * via the `definition` "OfferEvent".
@@ -930,6 +931,11 @@ export interface OfferEvent {
    */
   assignment: string[][];
   /**
+   * The civil date the booking starts on in the goal's display zone, as
+   * `YYYY-MM-DD`.
+   */
+  display_date: string;
+  /**
    * Who could fill each term, one list per term.
    */
   eligible: string[][];
@@ -937,6 +943,11 @@ export interface OfferEvent {
    * The booking's end.
    */
   end: string;
+  /**
+   * The civil date the booking starts on in the goal's event zone, as
+   * `YYYY-MM-DD`.
+   */
+  event_date: string;
   /**
    * The goal part's ID.
    */

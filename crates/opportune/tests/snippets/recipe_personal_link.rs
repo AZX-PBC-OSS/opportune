@@ -51,10 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let response = engine.find_availability(&request)?;
 
     // A booking page: every date the window touches gets a row, and each offer is
-    // listed under its date in the display zone.
-    let display = engine
-        .time_zone_database()
-        .zone(request.goal.display_zone.as_str())?;
+    // listed under its display date, the civil date the engine read in the display
+    // zone.
     let mut page: BTreeMap<String, Vec<String>> = response
         .dates
         .iter()
@@ -62,9 +60,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     for offer in &response.offers {
         let start = offer.start().ok_or("an offer has an event")?;
-        page.entry(display.zoned(start).date().to_string())
-            .or_default()
-            .push(start.to_string());
+        let date = offer.display_date().ok_or("an offer has an event")?;
+        page.entry(date.to_string()).or_default().push(start.to_string());
     }
 
     // Four hours of notice from Monday 08:00 opens the week at 12:00 London.
