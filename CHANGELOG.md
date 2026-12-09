@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/AZX-PBC-OSS/opportune/compare/v0.3.1...v0.4.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* check_slot / checkSlot now takes a single SlotCheckRequest (embedding proposal and using SlotCheckGoal with only parts and zone) instead of (request, proposal). Search-only fields (search_window, grid, display_zone, limit, cursor, weights, explain, explain_limit) are rejected on confirmation requests; convert an existing search Request with Request::to_slot_check (Rust), toSlotCheckRequest (JS/TS), or to_slot_check_request (Python).
+* OfferEvent, WireOfferEvent, and PublicOfferEvent now require event_date and display_date (YYYY-MM-DD). Stored pre-0.4.0 response payloads without those fields must be regenerated, and Rust callers constructing WireOfferEvent literals must supply both fields.
+
+### Features
+
+* add TZDB-derived event_date and display_date to OfferEvent and PublicOfferEvent ([#46](https://github.com/AZX-PBC-OSS/opportune/issues/46)) ([2f54138](https://github.com/AZX-PBC-OSS/opportune/commit/2f541383d0fef8a2c6297423fb76afefbd33f76f))
+* default omitted and null travel durations to 0m ([#43](https://github.com/AZX-PBC-OSS/opportune/issues/43)) ([3a5ada6](https://github.com/AZX-PBC-OSS/opportune/commit/3a5ada65e003c430d6c757483f626efd2f9213be))
+* export SCHEMA_VERSION and canonical Rust-backed document parsers ([#45](https://github.com/AZX-PBC-OSS/opportune/issues/45)) ([833e53d](https://github.com/AZX-PBC-OSS/opportune/commit/833e53dd468d455f2aa8585ac55c7634ffe76b37))
+* take stateless SlotCheckRequest in one-argument check_slot ([#48](https://github.com/AZX-PBC-OSS/opportune/issues/48)) ([bdf444a](https://github.com/AZX-PBC-OSS/opportune/commit/bdf444a76b2021a6d12e453fd938c1516c01bae9))
+
+
+### Bug Fixes
+
+* harden JS canonical parsing, add cross-midnight golden, and pin CI tools ([#49](https://github.com/AZX-PBC-OSS/opportune/issues/49)) ([57cd198](https://github.com/AZX-PBC-OSS/opportune/commit/57cd198cfbaf500a8d5148d47f0d4baaf3252ae4))
+
 ## [0.3.1](https://github.com/AZX-PBC-OSS/opportune/compare/v0.3.0...v0.3.1) (2026-12-05)
 
 
