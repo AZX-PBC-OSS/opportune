@@ -97,7 +97,7 @@ jobs:
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
           components: rustfmt, clippy
@@ -138,7 +138,7 @@ jobs:
       - name: Install cargo-deny
         # Native binary over the host toolchain rather than the Docker action, which
         # otherwise downloads the pinned musl toolchain from scratch twice per run.
-        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-deny@0.20.2
 
@@ -225,7 +225,7 @@ jobs:
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
@@ -365,7 +365,7 @@ jobs:
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
@@ -373,7 +373,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Install cargo-nextest
-        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: nextest@0.9.152
 
@@ -517,7 +517,7 @@ jobs:
           echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.rust-toolchain.outputs.channel }}
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.rust-toolchain.outputs.channel }}
 
@@ -534,7 +534,7 @@ jobs:
         # against the budget `wasm-size-budget.json` commits and the baseline it
         # records. Bump it deliberately, the way `rust-toolchain.toml` is bumped;
         # Dependabot tracks action SHAs, not `tool:` inputs.
-        uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: wasm-pack@0.15.1
 
@@ -806,7 +806,7 @@ jobs:
           echo "msrv=${msrv}" >> "${GITHUB_OUTPUT}"
 
       - name: Install Rust ${{ steps.msrv.outputs.msrv }}
-        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: ${{ steps.msrv.outputs.msrv }}
 
